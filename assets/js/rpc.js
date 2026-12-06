@@ -10,7 +10,23 @@ export class RpcError extends Error {
   get notFound() { return this.code === -32601; }
 }
 
-export async function rpc(method, params = [], { timeout = 12000 } = {}) {
+// The public node allows 100 requests a second per IP and answers more with 429 (seen by the
+// browser as a failed fetch). Pages that fan out (validators, blocks) then lost data: a refused
+// or failed call is retried twice after a short, jittered pause. JSON-RPC errors are not retried,
+// except "rate limit exceeded" (-32005).
+export async function rpc(method, params = [], { timeout = 12000, retries = 2 } = {}) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await rpcOnce(method, params, timeout);
+    } catch (e) {
+      const retryable = e instanceof RpcError ? e.code === -32005 : e?.name !== 'AbortError';
+      if (!retryable || attempt >= retries) throw e;
+      await new Promise((r) => setTimeout(r, 400 * (attempt + 1) + Math.random() * 400));
+    }
+  }
+}
+
+async function rpcOnce(method, params, timeout) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), timeout);
   try {
@@ -20,6 +36,7 @@ export async function rpc(method, params = [], { timeout = 12000 } = {}) {
       body: JSON.stringify({ jsonrpc: '2.0', id: _id++, method, params }),
       signal: ctrl.signal,
     });
+    if (res.status === 429) throw new RpcError(-32005, 'rate limit exceeded');
     const json = await res.json();
     if (json.error) throw new RpcError(json.error.code, json.error.message || 'rpc error', json.error.data);
     return json.result;
