@@ -27,7 +27,9 @@ export const CONFIG = {
   rpcUrl: _rpc.url,
   rpcCustom: _rpc.custom,
   // canonical node WS is always wss (cross-origin WS needs no CORS)
-  wsUrl: 'wss://rpc.mersennet.com',
+  // A custom ?rpc= node gets live updates only with ?ws=: the public socket
+  // would mix another chain's blocks into the pages.
+  wsUrl: _rpc.custom ? (new URL(location.href).searchParams.get('ws') || null) : 'wss://rpc.mersennet.com',
   canonicalRpc: CANONICAL_RPC,
   apiBase: location.origin + '/api',
   explorerName: 'Mersennet Explorer',

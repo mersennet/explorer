@@ -13,6 +13,7 @@ const pendingByReqId = new Map(); // jsonrpc id -> localId (awaiting subscribe a
 let localSeq = 1, reqSeq = 1000;
 
 function open() {
+  if (!CONFIG.wsUrl) return; // no live socket (a custom ?rpc= without ?ws=): pages poll
   if (sock && (sock.readyState === 0 || sock.readyState === 1)) return;
   try { sock = new WebSocket(CONFIG.wsUrl); } catch { schedule(); return; }
   sock.onopen = () => {

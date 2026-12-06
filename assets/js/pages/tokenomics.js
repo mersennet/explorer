@@ -9,7 +9,7 @@ import { render, icon } from '../ui.js';
 import { fmtNum, compact, hexToNum, esc } from '../format.js';
 
 const ERAS = 10;                                  // halving eras to chart
-const YEARS_PER_ERA = CONFIG.halvingInterval / (365.25 * 24 * 3600); // ~1.06 yr at 1s blocks
+const YEARS_PER_ERA = (CONFIG.halvingInterval * CONFIG.blockTimeSecs) / (365.25 * 24 * 3600); // ~2.13 yr at 2 s blocks
 
 // MRSN (as a JS number) from a wei bigint
 const weiToMrsn = (w) => Number(w) / 1e18;
