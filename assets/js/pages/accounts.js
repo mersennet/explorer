@@ -12,7 +12,7 @@ export default async function accounts() {
     <div class="crumbs"><a href="/">Home</a> <span>/</span> <span>Top accounts</span></div>
     <div class="page-head">
       <h1>Accounts</h1>
-      <div class="sub">Ranked by on-chain <strong>activity</strong> (transaction count) — not by balance.</div>
+      <div class="sub">Ranked by on-chain <strong>activity</strong> (transaction count), not by balance.</div>
     </div>
     <div id="notice"></div>
     <div class="card">
@@ -55,7 +55,7 @@ export default async function accounts() {
 
   // --- indexer offline: notable addresses fallback (never blank) ---
   const notice = document.getElementById('notice');
-  if (notice) notice.innerHTML = `<div class="banner info" style="margin-bottom:14px">${icon('network', 16)} Indexer offline — the activity ranking needs the indexer. Showing notable on-chain addresses instead.</div>`;
+  if (notice) notice.innerHTML = `<div class="banner info" style="margin-bottom:14px">${icon('network', 16)} Indexer offline: the activity ranking needs the indexer. Showing notable on-chain addresses instead.</div>`;
 
   const known = Object.entries(KNOWN_CONTRACTS);
   const vals = await getValidators();

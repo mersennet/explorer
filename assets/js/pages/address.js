@@ -94,7 +94,7 @@ export default async function address(params) {
 
   const kv = document.getElementById('kvCards');
   if (kv) kv.innerHTML = `
-    ${stat('coins', 'Balance', (balance != null ? fmtMrsn(balance) : '—') + ' <span style="color:var(--text-3);font-size:var(--fs-md)">MRSN</span>', balance != null ? '' : 'RPC did not answer — retry in a moment')}
+    ${stat('coins', 'Balance', (balance != null ? fmtMrsn(balance) : '-') + ' <span style="color:var(--text-3);font-size:var(--fs-md)">MRSN</span>', balance != null ? '' : 'RPC did not answer. Retry in a moment')}
     ${stat('tx', isContract ? 'Code size' : 'Nonce', isContract ? fmtNum((code.length - 2) / 2) + ' <span style="color:var(--text-3);font-size:var(--fs-md)">bytes</span>' : fmtNum(hexToNum(nonce)), isContract ? 'on-chain bytecode' : 'transactions sent')}
     ${stat('account', 'Type', isContract ? 'Contract' : 'EOA', known ? esc(known.name) : (isContract ? 'has bytecode' : 'externally owned'))}`;
 
@@ -115,10 +115,10 @@ export default async function address(params) {
         <div class="card glow-teal">
           <div class="card-title"><span style="color:var(--teal)">${icon('verify',16)} Code attestation</span><span class="badge teal">on-chain</span></div>
           <div class="kv">
-            <div class="k">${icon('account',13)} Deployer</div><div class="v">${att.deployer ? addrLink(att.deployer, { short: false }) : '—'}</div>
-            <div class="k">${icon('proof',13)} Code hash</div><div class="v">${att.codeHash ? `${shortHash(att.codeHash, 12, 10)} ${copyBtn(att.codeHash)}` : '—'}</div>
-            <div class="k">${icon('ext',13)} Metadata URI</div><div class="v">${att.metadataUri ? `<a class="link" href="${esc(att.metadataUri)}" target="_blank" rel="noopener">${esc(att.metadataUri)}</a>` : '—'}</div>
-            <div class="k">${icon('blocks',13)} Published at</div><div class="v">${att.publishedAtBlock != null ? `<a class="hash link" href="/block/${hexToNum(att.publishedAtBlock)}">#${fmtNum(hexToNum(att.publishedAtBlock))}</a>` : '—'}</div>
+            <div class="k">${icon('account',13)} Deployer</div><div class="v">${att.deployer ? addrLink(att.deployer, { short: false }) : '-'}</div>
+            <div class="k">${icon('proof',13)} Code hash</div><div class="v">${att.codeHash ? `${shortHash(att.codeHash, 12, 10)} ${copyBtn(att.codeHash)}` : '-'}</div>
+            <div class="k">${icon('ext',13)} Metadata URI</div><div class="v">${att.metadataUri ? `<a class="link" href="${esc(att.metadataUri)}" target="_blank" rel="noopener">${esc(att.metadataUri)}</a>` : '-'}</div>
+            <div class="k">${icon('blocks',13)} Published at</div><div class="v">${att.publishedAtBlock != null ? `<a class="hash link" href="/block/${hexToNum(att.publishedAtBlock)}">#${fmtNum(hexToNum(att.publishedAtBlock))}</a>` : '-'}</div>
           </div>
         </div>`;
     }
@@ -228,9 +228,9 @@ export default async function address(params) {
       const meta = tok ? KNOWN_CONTRACTS[String(tok).toLowerCase()] : null;
       const amount = t.amount != null ? t.amount : t.value;
       return `<tr class="row-enter">
-        <td>${(t.tx_hash || t.hash) ? hashLink(t.tx_hash || t.hash, 'tx') : '—'}</td>
+        <td>${(t.tx_hash || t.hash) ? hashLink(t.tx_hash || t.hash, 'tx') : '-'}</td>
         <td>${tok ? `${addrLink(tok)} ${meta ? `<span class="badge accent">${esc(meta.symbol)}</span>` : ''}` : '<span class="badge token">token</span>'}</td>
-        <td style="font-size:var(--fs-xs)"><span class="badge ${out ? 'warn' : 'ok'}" style="margin-right:6px">${out ? 'OUT' : 'IN'}</span>${counter ? addrLink(counter) : '—'}</td>
+        <td style="font-size:var(--fs-xs)"><span class="badge ${out ? 'warn' : 'ok'}" style="margin-right:6px">${out ? 'OUT' : 'IN'}</span>${counter ? addrLink(counter) : '-'}</td>
         <td class="num">${tokenAmount(amount, meta)}</td>
         <td class="num" style="color:var(--text-3)">${timeAgo(t.timestamp)}</td>
       </tr>`;
@@ -274,7 +274,7 @@ export default async function address(params) {
             <span class="haddr mono">${shortHash(r.token, 6, 4)}</span>
           </a>`;
         }).join('')}</div>
-        ${!api.available ? `<div style="padding:11px 18px;border-top:1px solid var(--border-soft);color:var(--text-3);font-size:var(--fs-xs)">${icon('network', 11)} Showing known tokens only — connect the indexer to auto-discover every token held.</div>` : ''}
+        ${!api.available ? `<div style="padding:11px 18px;border-top:1px solid var(--border-soft);color:var(--text-3);font-size:var(--fs-xs)">${icon('network', 11)} Showing known tokens only. Connect the indexer to auto-discover every token held.</div>` : ''}
       </div>`;
   }
 
@@ -387,16 +387,16 @@ export default async function address(params) {
         v.evmVersion ? esc(v.evmVersion) : null,
       ].filter(Boolean).join(' · ');
       const matchNote = v.matchType === 'full'
-        ? 'Exact match — runtime bytecode and metadata are identical to this source.'
-        : 'Runtime-bytecode match — the deployed code matches this source (metadata differs, e.g. compiler build). Constructor-only differences are not distinguishable by a runtime match.';
+        ? 'Exact match: runtime bytecode and metadata are identical to this source.'
+        : 'Runtime-bytecode match: the deployed code matches this source (metadata differs, e.g. compiler build). Constructor-only differences are not distinguishable by a runtime match.';
       return `<div style="padding:16px 18px">
         <div class="banner" style="background:var(--teal-soft,rgba(45,212,191,.08));border:1px solid var(--teal);color:var(--teal);display:flex;align-items:center;gap:8px;padding:10px 14px;border-radius:8px">
           ${icon('verify',16)} <strong>Source verified</strong>
           <span class="badge teal" style="margin-left:auto">${v.matchType === 'full' ? 'Full match' : 'Bytecode match'}</span>
         </div>
         <div class="kv" style="margin-top:12px">
-          <div class="k">${icon('proof',13)} Contract</div><div class="v mono">${esc(v.contractName || '—')}</div>
-          <div class="k">${icon('blocks',13)} Compiler</div><div class="v" style="font-size:var(--fs-sm)">${settings || '—'}</div>
+          <div class="k">${icon('proof',13)} Contract</div><div class="v mono">${esc(v.contractName || '-')}</div>
+          <div class="k">${icon('blocks',13)} Compiler</div><div class="v" style="font-size:var(--fs-sm)">${settings || '-'}</div>
           <div class="k">${icon('network',13)} Match</div><div class="v" style="font-size:var(--fs-sm);color:var(--text-2)">${matchNote}</div>
         </div>
         <div style="margin-top:16px"><div class="card-title" style="padding:0 0 8px"><span>${icon('token',15)} ABI</span></div>${abiList(v.abi)}</div>
@@ -510,9 +510,9 @@ export default async function address(params) {
 
 // token-transfer amount: known token -> scaled + symbol; unknown -> raw integer
 function tokenAmount(amount, meta) {
-  if (amount == null) return '—';
+  if (amount == null) return '-';
   if (meta && meta.decimals != null) return `${fmtUnits(amount, meta.decimals)} <span style="color:var(--text-3)">${esc(meta.symbol)}</span>`;
-  try { return `<span title="raw units">${fmtNum(BigInt(amount))}</span>`; } catch { return '—'; }
+  try { return `<span title="raw units">${fmtNum(BigInt(amount))}</span>`; } catch { return '-'; }
 }
 
 // --- small view helpers ---
@@ -528,6 +528,6 @@ function emptyRow(cols, label, hint) {
   return `<tr><td colspan="${cols}">${emptyState(label, hint, 'tx')}</td></tr>`;
 }
 function notePanel(label, hint) {
-  return `<div style="padding:14px 18px"><div class="banner info">${icon('network', 16)} Indexer offline — limited data</div></div>` +
+  return `<div style="padding:14px 18px"><div class="banner info">${icon('network', 16)} Indexer offline: limited data</div></div>` +
     `<div style="padding:0 18px 18px">${emptyState(label, hint, 'search')}</div>`;
 }

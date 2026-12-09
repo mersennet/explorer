@@ -50,7 +50,7 @@ export default async function block(params = {}) {
     render(`
       <div class="crumbs"><a href="/">${icon('home', 13)}</a><span>/</span><a href="/blocks">Blocks</a></div>
       <div class="card pad" style="margin-top:10px">
-        ${emptyState('Block not found', looksHash ? 'No block with that hash.' : 'No block at that height yet — it may not be mined.', 'blocks')}
+        ${emptyState('Block not found', looksHash ? 'No block with that hash.' : 'No block at that height yet. It may not be mined.', 'blocks')}
         <div style="text-align:center;margin-top:14px"><a class="btn primary" href="/blocks">${icon('blocks', 16)} All blocks</a></div>
       </div>`);
     return () => { alive = false; };
@@ -88,18 +88,18 @@ export default async function block(params = {}) {
 
     <div class="card" style="margin-bottom:14px">
       <div class="card-title"><span>Block header</span>
-        <span style="display:inline-flex;gap:6px">${fromIndexer ? '<span class="badge teal" title="Served from the indexer archive — the node has pruned this block from its RPC window">archive</span>' : ''}<span class="badge neutral">${fmtNum(txCount)} ${txCount === 1 ? 'txn' : 'txns'}</span></span></div>
+        <span style="display:inline-flex;gap:6px">${fromIndexer ? '<span class="badge teal" title="Served from the indexer archive: the node has pruned this block from its RPC window">archive</span>' : ''}<span class="badge neutral">${fmtNum(txCount)} ${txCount === 1 ? 'txn' : 'txns'}</span></span></div>
       <div class="kv">
         ${kv('blocks', 'Height', `${fmtNum(num)} ${copyBtn(String(num))}`)}
         ${kv('clock', 'Timestamp', `${fmtTime(bl.timestamp)} <span style="color:var(--text-3)">(${timeAgo(bl.timestamp)})</span>`)}
-        ${kv('layers', 'Hash', `<span class="hash">${esc(bl.hash || '—')}</span> ${bl.hash ? copyBtn(bl.hash) : ''}`)}
+        ${kv('layers', 'Hash', `<span class="hash">${esc(bl.hash || '-')}</span> ${bl.hash ? copyBtn(bl.hash) : ''}`)}
         ${kv('arrow', 'Parent hash', bl.parentHash && hexToBig(bl.parentHash) !== 0n
           ? `<a class="hash link" href="/block/${esc(bl.parentHash)}">${esc(bl.parentHash)}</a> ${copyBtn(bl.parentHash)}`
           : '<span style="color:var(--text-3)">genesis</span>')}
-        ${kv('validators', 'Proposer', proposer ? `${addrLink(proposer, { short: false })}` : '—')}
+        ${kv('validators', 'Proposer', proposer ? `${addrLink(proposer, { short: false })}` : '-')}
         ${kv('gas', 'Gas used', `${fmtNum(hexToNum(bl.gasUsed))} <span style="color:var(--text-3)">/ ${fmtNum(hexToNum(bl.gasLimit))}</span> ${gasMeter(pct)}`)}
-        ${kv('bolt', 'Base fee', bl.baseFeePerGas != null ? fmtBaseFee(hexToNum(bl.baseFeePerGas)) : '—')}
-        ${kv('tree', 'State root', `<span class="hash">${esc(bl.stateRoot || '—')}</span> ${bl.stateRoot ? copyBtn(bl.stateRoot) : ''}`)}
+        ${kv('bolt', 'Base fee', bl.baseFeePerGas != null ? fmtBaseFee(hexToNum(bl.baseFeePerGas)) : '-')}
+        ${kv('tree', 'State root', `<span class="hash">${esc(bl.stateRoot || '-')}</span> ${bl.stateRoot ? copyBtn(bl.stateRoot) : ''}`)}
         ${kv('coins', 'Size', bl.size != null && hexToNum(bl.size) > 0 ? `${fmtNum(hexToNum(bl.size))} bytes` : `${fmtNum(JSON.stringify(bl).length)} bytes <span style="color:var(--text-3)">(encoded)</span>`)}
       </div>
     </div>
@@ -122,7 +122,7 @@ export default async function block(params = {}) {
     if (!txCount) {
       txBody.innerHTML = `<tr><td colspan="6">${emptyState('No EVM transactions in this block',
         events.length
-          ? 'This block carries native order-book activity instead — see the on-chain activity section below.'
+          ? 'This block carries native order-book activity instead. See the on-chain activity section below.'
           : 'Empty blocks keep the chain ticking at a steady cadence even when no one is transacting.', 'tx')}</td></tr>`;
     } else if (typeof txList[0] === 'object') {
       txBody.innerHTML = txList.map((tx) => txRow(tx)).join('');
@@ -182,7 +182,7 @@ function domainBadge(domain) {
   if (domain === 'mersennet_orders') return `<span class="badge accent">${icon('clob', 11)} CLOB</span>`;
   if (domain === 'shielded') return `<span class="badge shielded">${icon('privacy', 11)} shielded</span>`;
   if (domain === 'bridge') return `<span class="badge teal">${icon('arrow', 11)} bridge</span>`;
-  return `<span class="badge neutral">${esc(domain || '—')}</span>`;
+  return `<span class="badge neutral">${esc(domain || '-')}</span>`;
 }
 
 function activityRow(e) {
@@ -220,8 +220,8 @@ function activityRow(e) {
 
   return `<tr>
     <td>${domainBadge(domain)}</td>
-    <td><span class="badge ${kind === 'trade' ? 'ok' : 'neutral'}">${esc(kind || '—')}</span></td>
-    <td style="font-size:var(--fs-sm)">${detail || '<span style="color:var(--text-3)">—</span>'}</td>
+    <td><span class="badge ${kind === 'trade' ? 'ok' : 'neutral'}">${esc(kind || '-')}</span></td>
+    <td style="font-size:var(--fs-sm)">${detail || '<span style="color:var(--text-3)">-</span>'}</td>
   </tr>`;
 }
 

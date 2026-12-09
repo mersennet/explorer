@@ -44,7 +44,7 @@ export const api = {
   // POST source for verification; returns the parsed JSON (200 or 4xx) or throws.
   async verifyContract(payload) {
     await api.probe();
-    if (!_available) throw new Error('indexer offline — verification needs the indexer');
+    if (!_available) throw new Error('indexer offline: verification needs the indexer');
     const res = await fetch(CONFIG.apiBase + '/verify-contract', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Accept: 'application/json' },

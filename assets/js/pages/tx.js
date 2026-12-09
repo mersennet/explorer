@@ -118,10 +118,10 @@ function renderNotFound(el, hash) {
 function renderGated(el, hash) {
   el.innerHTML = `<div class="card pad glow-teal">
     <div class="card-title" style="padding:0 0 12px;border:none"><span>${icon('privacy',16)} Shielded transaction</span><span class="badge teal">private</span></div>
-    <div style="color:var(--text-2);line-height:1.6">This transaction touches the shielded pool and its details are not publicly readable
-      — the node returned a privacy gate (<span class="mono">-32605</span>). That is by design: shielded transfers reveal
+    <div style="color:var(--text-2);line-height:1.6">This transaction touches the shielded pool and its details are not publicly readable:
+      the node returned a privacy gate (<span class="mono">-32605</span>). That is by design: shielded transfers reveal
       no sender, recipient, or amount. Only validity proofs and the encrypted note commitments are recorded on-chain.</div>
-    <div class="banner teal" style="margin-top:14px">${icon('lock',14)} Privacy is a first-class property of Mersennet — these reads stay dark on purpose.</div>
+    <div class="banner teal" style="margin-top:14px">${icon('lock',14)} Privacy is a first-class property of Mersennet: these reads stay dark on purpose.</div>
     <div class="mono" style="color:var(--text-3);font-size:var(--fs-sm);margin-top:12px;word-break:break-all">${esc(hash)} ${copyBtn(hash)}</div>
   </div>`;
 }
@@ -158,14 +158,14 @@ function renderTx(el, tx, receipt, block) {
     `<div class="k">${icon('blocks',13)} Block</div><div class="v">${blockNum != null
         ? `<a class="hash link" href="/block/${blockNum}">${fmtNum(blockNum)}</a>` + (tx.transactionIndex != null ? ` <span style="color:var(--text-3)">· position ${hexToNum(tx.transactionIndex)}</span>` : '')
         : '<span style="color:var(--text-3)">pending</span>'}</div>`,
-    `<div class="k">${icon('clock',13)} Timestamp</div><div class="v">${ts ? `${fmtTime(ts)} <span style="color:var(--text-3)">(${timeAgo(ts)})</span>` : '—'}</div>`,
+    `<div class="k">${icon('clock',13)} Timestamp</div><div class="v">${ts ? `${fmtTime(ts)} <span style="color:var(--text-3)">(${timeAgo(ts)})</span>` : '-'}</div>`,
     `<div class="k">${icon('account',13)} From</div><div class="v">${addrLink(tx.from, { short: false })} ${copyBtn(tx.from)}</div>`,
     toRow,
     `<div class="k">${icon('coins',13)} Value</div><div class="v">${fmtMrsn(tx.value, 8)} <span style="color:var(--text-3)">MRSN</span></div>`,
     `<div class="k">${icon('bolt',13)} Method</div><div class="v"><span class="badge ${m.cls}">${esc(m.label)}</span>${(m.label !== m.sel && m.sel !== '0x') ? ` <span class="mono" style="color:var(--text-3)">${esc(m.sel)}</span>` : ''}</div>`,
     `<div class="k">${icon('layers',13)} Nonce</div><div class="v">${fmtNum(hexToNum(tx.nonce))}</div>`,
     `<div class="k">${icon('gas',13)} Gas limit / used</div><div class="v">${fmtNum(hexToNum(tx.gas))}${gasUsed != null ? ` / ${fmtNum(hexToNum(gasUsed))}` : ''}${gasUsedPct != null ? ` <span style="color:var(--text-3)">(${gasUsedPct.toFixed(1)}%)</span>` : ''}</div>`,
-    `<div class="k">${icon('gas',13)} Gas price</div><div class="v">${tx.gasPrice != null ? fmtNum(hexToNum(tx.gasPrice)) + ' wei' : '—'}${baseFee != null ? ` <span style="color:var(--text-3)">· base fee ${fmtNum(hexToNum(baseFee))} wei</span>` : ''}</div>`,
+    `<div class="k">${icon('gas',13)} Gas price</div><div class="v">${tx.gasPrice != null ? fmtNum(hexToNum(tx.gasPrice)) + ' wei' : '-'}${baseFee != null ? ` <span style="color:var(--text-3)">· base fee ${fmtNum(hexToNum(baseFee))} wei</span>` : ''}</div>`,
   ];
 
   // tx fee = gasUsed * gasPrice, split into burnt (base fee) + validator tip.
@@ -206,13 +206,13 @@ function renderTx(el, tx, receipt, block) {
         ${hasInput
           ? `<div class="codeblock clamped" id="inputData">${esc(tx.input)}</div>
              <button class="disclose" id="inputToggle">${icon('arrow',12)} Show full input</button>`
-          : `<div style="color:var(--text-3);font-size:var(--fs-sm)">No calldata — a plain MRSN value transfer.</div>`}
+          : `<div style="color:var(--text-3);font-size:var(--fs-sm)">No calldata: a plain MRSN value transfer.</div>`}
       </div>
     </div>
 
     <div class="card" style="margin-top:14px">
       <div class="card-title"><span>${icon('layers',15)} Event logs</span><span class="badge ${logs.length ? 'accent' : 'neutral'}">${logs.length}</span></div>
-      ${logs.length ? renderLogs(logs) : `<div class="pad" style="color:var(--text-3);font-size:var(--fs-sm)">${receipt ? 'This transaction emitted no events.' : 'No receipt yet — the transaction is pending.'}</div>`}
+      ${logs.length ? renderLogs(logs) : `<div class="pad" style="color:var(--text-3);font-size:var(--fs-sm)">${receipt ? 'This transaction emitted no events.' : 'No receipt yet: the transaction is pending.'}</div>`}
     </div>`;
 
   // expand/collapse input

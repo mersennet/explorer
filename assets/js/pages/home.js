@@ -66,7 +66,7 @@ export default async function home() {
     document.getElementById('kpis').innerHTML = `
       ${stat('blocks', 'Latest block', '#' + fmtNum(latest), timeAgo(blocks[0]?.timestamp), sparkline(tpsSeries.map(x=>x+0.2)))}
       ${stat('pulse', 'Throughput', tps.toFixed(2) + ' tps', RECENT + '-block avg')}
-      ${stat('gas', 'Network fee', fee != null ? `${+fee.toPrecision(2)} MRSN` : '—', fee != null ? `${mrsnUsd ? `≈ $${(fee * mrsnUsd).toFixed(4)} · ` : ''}a transfer · base fee ${fmtGwei(hexToNum(gas))}` : 'EIP-1559')}
+      ${stat('gas', 'Network fee', fee != null ? `${+fee.toPrecision(2)} MRSN` : '-', fee != null ? `${mrsnUsd ? `≈ $${(fee * mrsnUsd).toFixed(4)} · ` : ''}a transfer · base fee ${fmtGwei(hexToNum(gas))}` : 'EIP-1559')}
       ${stat('validators', 'Validators', fmtNum((vals || []).length), compact(Number(totalStake / (10n ** 18n))) + ' MRSN staked')}
       ${stat('coins', 'Supply cap', '618.97M', '2⁸⁹−1 · Mersenne prime')}
       ${stat('clock', 'Block time', '~' + CONFIG.blockTimeSecs + 's', 'leader-gated BFT')}
@@ -92,8 +92,8 @@ export default async function home() {
     t.innerHTML = txs.slice(0, 8).map((tx) => `
       <tr><td>${hashLink(tx.hash, 'tx', { lead: 8, tail: 6 })}</td>
       <td style="color:var(--text-2);font-size:var(--fs-xs)">${methodBadge(tx)} ${addrLink(tx.from)} ${icon('arrow',11)} ${tx.to ? addrLink(tx.to) : '<span class="badge neutral">create</span>'}</td>
-      <td class="num">${hexToBig(tx.value || '0x0') > 0n ? fmtMrsn(tx.value) + ' <span style="color:var(--text-3)">MRSN</span>' : '<span style="color:var(--text-3)">—</span>'}</td></tr>`).join('')
-      || `<tr><td colspan="3">${emptyState('No transactions yet', 'CLOB trading happens via native order-book events, not EVM transactions — see a block\u2019s on-chain activity.', 'tx')}</td></tr>`;
+      <td class="num">${hexToBig(tx.value || '0x0') > 0n ? fmtMrsn(tx.value) + ' <span style="color:var(--text-3)">MRSN</span>' : '<span style="color:var(--text-3)">-</span>'}</td></tr>`).join('')
+      || `<tr><td colspan="3">${emptyState('No transactions yet', 'CLOB trading happens via native order-book events, not EVM transactions. See a block\u2019s on-chain activity.', 'tx')}</td></tr>`;
   }
 
   function ingestBlock(bl, prepend) {

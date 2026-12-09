@@ -68,7 +68,7 @@ export default async function network() {
       <div class="card-title"><span>${icon('network', 16)} Network nodes</span>
         <span class="badge neutral" id="nodesMeta">loading…</span></div>
       <div style="padding:0 18px 10px;font-size:12px;color:var(--text-3);line-height:1.5">
-        Peers of the public RPC node, as reported by <span class="mono">mersennet_peers</span>. Anyone can join — a node appears here about a minute after it starts gossiping
+        Peers of the public RPC node, as reported by <span class="mono">mersennet_peers</span>. Anyone can join: a node appears here about a minute after it starts gossiping
         (<a href="https://docs.mersennet.com/validators/run-a-node/" target="_blank" rel="noopener">run a node →</a>). Community nodes are shown by network prefix and a stable id; <span class="mono">mersennet-check</span> prints the same id on the operator's machine.
       </div>
       <div style="overflow-x:auto"><table class="tbl">
@@ -196,11 +196,11 @@ async function nodeId(ip) {
   try {
     const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(ip));
     return [...new Uint8Array(buf)].slice(0, 3).map((b) => b.toString(16).padStart(2, '0')).join('');
-  } catch { return '——————'; }
+  } catch { return '------'; }
 }
 
 function ago(secs) {
-  if (secs == null) return '—';
+  if (secs == null) return '-';
   if (secs < 60) return `${secs}s ago`;
   if (secs < 3600) return `${Math.floor(secs / 60)}m ago`;
   if (secs < 86400) return `${Math.floor(secs / 3600)}h ago`;
@@ -347,10 +347,10 @@ async function buildActivity() {
   const stats = document.getElementById('actStats');
   if (stats) stats.innerHTML =
     actStat('blocks', 'Head', '#' + fmtNum(latest), timeAgo(tsNew)) +
-    actStat('clock', 'Block time', bt != null ? bt.toFixed(2) + 's' : '—', 'measured') +
-    actStat('bolt', 'Base fee', baseFee != null ? fmtNum(baseFee) + ' wei' : '—', 'current head') +
+    actStat('clock', 'Block time', bt != null ? bt.toFixed(2) + 's' : '-', 'measured') +
+    actStat('bolt', 'Base fee', baseFee != null ? fmtNum(baseFee) + ' wei' : '-', 'current head') +
     actStat('tx', 'Throughput', (txTotal / sample.length).toFixed(2) + ' tx/blk', fmtNum(txTotal) + ' tx in window') +
-    actStat('check', 'Tx success', rate == null ? '—' : `<span class="rate${rateCls}">${(rate * 100).toFixed(1)}%</span>`,
+    actStat('check', 'Tx success', rate == null ? '-' : `<span class="rate${rateCls}">${(rate * 100).toFixed(1)}%</span>`,
       day && day.transactions24h != null ? `${fmtNum(day.transactions24h)} tx in 24 h executed` : 'indexer offline');
 
   const bars = document.getElementById('actBars');

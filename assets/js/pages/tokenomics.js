@@ -43,18 +43,18 @@ export default async function tokenomics() {
     <div class="page-head">
       <div class="crumbs"><a href="/">Home</a> ${icon('arrow', 12)} <span>Tokenomics</span></div>
       <h1>${icon('coins', 24)} Tokenomics</h1>
-      <div class="sub">A monetary policy built entirely from <span style="color:var(--accent)">Mersenne primes</span> and <span style="color:var(--accent)">perfect numbers</span> — a hard, finite, fast-converging emission.</div>
+      <div class="sub">A monetary policy built entirely from <span style="color:var(--accent)">Mersenne primes</span> and <span style="color:var(--accent)">perfect numbers</span>: a hard, finite, fast-converging emission.</div>
     </div>
 
     <div class="grid cols-4" style="margin-bottom:14px">
       ${stat('coins', 'Supply cap', '618.97M', '2⁸⁹−1 wei · Mersenne prime', 'M89')}
       ${stat('bolt', 'Initial block reward', fmtNum(initRewardMrsn, 4), '2⁶¹−1 wei ≈ 2.31 MRSN · Mersenne prime', 'M61')}
       ${stat('clock', 'Halving interval', compact(CONFIG.halvingInterval) + ' blk', '5th perfect number · ~' + YEARS_PER_ERA.toFixed(2) + ' yr/era', 'P5')}
-      ${stat('layers', 'Total emission', compact(totalMrsn), '2·R₀·H — converges, never reaches cap', '∞→')}
+      ${stat('layers', 'Total emission', compact(totalMrsn), '2·R₀·H: converges, never reaches cap', '∞→')}
     </div>
 
     <div class="card" id="emissionStatus" style="margin-bottom:14px">
-      <div class="card-title"><span>${icon('clock', 16)} Emission status — target schedule at live height</span><span class="badge neutral" id="esBadge">reading chain…</span></div>
+      <div class="card-title"><span>${icon('clock', 16)} Emission status: target schedule at live height</span><span class="badge neutral" id="esBadge">reading chain…</span></div>
       <div class="pad" id="esBody"><div class="sk line"></div><div class="sk line short"></div></div>
     </div>
 
@@ -66,7 +66,7 @@ export default async function tokenomics() {
         <div class="k">${icon('coins', 13)} Total minted at convergence</div>
         <div class="v">${fmtNum(totalMrsn, 2)} MRSN <span style="color:var(--text-3)">(${(totalMrsn / capMrsn * 100).toFixed(1)}% of the hard cap)</span></div>
         <div class="k">${icon('bolt', 13)} Headroom below cap</div>
-        <div class="v">${fmtNum(capMrsn - totalMrsn, 0)} MRSN <span style="color:var(--text-3)">never minted — the cap is a ceiling, not a target</span></div>
+        <div class="v">${fmtNum(capMrsn - totalMrsn, 0)} MRSN <span style="color:var(--text-3)">never minted: the cap is a ceiling, not a target</span></div>
       </div>
     </div>
 
@@ -74,7 +74,7 @@ export default async function tokenomics() {
       <div class="card">
         <div class="card-title"><span>${icon('blocks', 16)} Mersenne primes &amp; perfect numbers</span></div>
         <div class="pad" style="color:var(--text-2);font-size:var(--fs-md);line-height:1.65">
-          <p style="margin-bottom:12px">A <strong style="color:var(--accent)">Mersenne prime</strong> is a prime of the form <span class="mono">2ⁿ−1</span>. Every constant in Mersennet's monetary policy is one — the chain's numbers are prime by construction.</p>
+          <p style="margin-bottom:12px">A <strong style="color:var(--accent)">Mersenne prime</strong> is a prime of the form <span class="mono">2ⁿ−1</span>. Every constant in Mersennet's monetary policy is one: the chain's numbers are prime by construction.</p>
           <div class="kv" style="border:1px solid var(--border-soft);border-radius:var(--radius);overflow:hidden;margin-bottom:12px">
             <div class="k">2¹³−1 = 8191</div><div class="v" style="color:var(--accent)">mainnet chain id <span style="color:var(--text-3)">(M13)</span></div>
             <div class="k">2¹⁷−1 = 131071</div><div class="v" style="color:var(--accent)">testnet chain id <span style="color:var(--text-3)">(M17)</span></div>
@@ -85,7 +85,7 @@ export default async function tokenomics() {
           <div style="text-align:center;font-family:var(--font-mono);font-size:var(--fs-lg);color:var(--accent);padding:14px;background:var(--accent-bg);border-radius:var(--radius)">
             2¹² · (2¹³−1) = 4096 · 8191 = ${fmtNum(CONFIG.halvingInterval)}
           </div>
-          <p style="margin-top:12px;color:var(--text-3);font-size:var(--fs-sm)">The factor <span class="mono">2¹³−1 = 8191</span> hidden in the halving interval is the mainnet chain id — perfect numbers and Mersenne primes are two views of the same object.</p>
+          <p style="margin-top:12px;color:var(--text-3);font-size:var(--fs-sm)">The factor <span class="mono">2¹³−1 = 8191</span> hidden in the halving interval is the mainnet chain id. Perfect numbers and Mersenne primes are two views of the same object.</p>
         </div>
       </div>
       <div class="card">
@@ -113,7 +113,7 @@ export default async function tokenomics() {
           </div>
           <div style="border:1px solid var(--border-soft);border-radius:var(--radius);padding:14px">
             <div style="display:flex;align-items:center;gap:8px;color:var(--accent);font-weight:600;margin-bottom:8px">${icon('layers', 15)} Genesis allocations (fixed at block 0)</div>
-            <div style="font-size:var(--fs-sm)">Ecosystem, foundation, team, and public sales — proportions finalized at genesis. Combined with emission, total issuance stays well under the 2⁸⁹−1 cap.</div>
+            <div style="font-size:var(--fs-sm)">Ecosystem, foundation, team, and public sales: proportions finalized at genesis. Combined with emission, total issuance stays well under the 2⁸⁹−1 cap.</div>
           </div>
         </div>
         <div class="banner info" style="margin-top:14px">${icon('verify', 15)} The cap (2⁸⁹−1) is a provable ceiling fixed in the node's genesis config; emission converges to ~${compact(totalMrsn)} MRSN, so roughly ${fmtNum(capMrsn - totalMrsn, 0)} MRSN is mathematically unreachable.</div>
@@ -137,7 +137,7 @@ function fillEmissionStatus({ height, R0wei, Hbig, totalWei, capMrsn, totalMrsn,
   if (!body) return;
   if (height == null) {
     if (badge) { badge.textContent = 'offline'; badge.className = 'badge warn'; }
-    body.innerHTML = `<div style="color:var(--text-3);font-size:var(--fs-sm)">Could not read the current block height — emission is still deterministic from the schedule above.</div>`;
+    body.innerHTML = `<div style="color:var(--text-3);font-size:var(--fs-sm)">Could not read the current block height. Emission is still deterministic from the schedule above.</div>`;
     return;
   }
 

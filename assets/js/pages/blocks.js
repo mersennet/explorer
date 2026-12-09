@@ -23,7 +23,7 @@ export default async function blocks(params = {}) {
     </div>
     <div id="indexerNote"></div>
     <div class="card">
-      <div class="card-title"><span>Block list</span><span id="rangeChip" class="badge neutral">—</span></div>
+      <div class="card-title"><span>Block list</span><span id="rangeChip" class="badge neutral">-</span></div>
       <div style="overflow-x:auto">
         <table class="tbl">
           <thead><tr>
@@ -99,12 +99,12 @@ export default async function blocks(params = {}) {
     const txs = Array.isArray(bl.transactions) ? bl.transactions.length : (bl.txCount || 0);
     const pct = gasPct(bl.gasUsed, bl.gasLimit);
     const proposer = bl.miner || bl.proposer;
-    const baseFee = bl.baseFeePerGas != null ? fmtNum(hexToNum(bl.baseFeePerGas)) + ' wei' : '—';
+    const baseFee = bl.baseFeePerGas != null ? fmtNum(hexToNum(bl.baseFeePerGas)) + ' wei' : '-';
     return `<tr data-bn="${num}">
       <td>${icon('blocks', 14)} <a class="hash link" href="/block/${num}">${fmtNum(num)}</a></td>
       <td style="color:var(--text-3)">${timeAgo(bl.timestamp)}</td>
       <td class="num">${txs ? fmtNum(txs) : '<span style="color:var(--text-3)">0</span>'}</td>
-      <td style="font-size:var(--fs-xs)">${proposer ? addrLink(proposer, { short: true }) : '—'}</td>
+      <td style="font-size:var(--fs-xs)">${proposer ? addrLink(proposer, { short: true }) : '-'}</td>
       <td>${gasBar(pct, bl.gasUsed)}</td>
       <td class="num" style="color:var(--text-2)">${baseFee}</td>
     </tr>`;
@@ -151,14 +151,14 @@ export default async function blocks(params = {}) {
     const top = latest - (page - 1) * PER;
     const bottom = Math.max(0, top - PER + 1);
     const chip = document.getElementById('rangeChip');
-    if (chip) chip.textContent = `#${fmtNum(bottom)} – #${fmtNum(top)}`;
+    if (chip) chip.textContent = `#${fmtNum(bottom)} - #${fmtNum(top)}`;
     const sub = document.getElementById('blocksSub');
     if (sub) sub.innerHTML = total != null
       ? `${fmtNum(total)} blocks indexed · latest #${fmtNum(latest)}`
       : `Latest block #${fmtNum(latest)} · newest first.`;
     const note = document.getElementById('indexerNote');
     if (note) note.innerHTML = api.available ? '' :
-      `<div class="banner info" style="margin-bottom:14px">${icon('network', 16)} Indexer offline — paginating live over RPC.</div>`;
+      `<div class="banner info" style="margin-bottom:14px">${icon('network', 16)} Indexer offline: paginating live over RPC.</div>`;
   }
 
   function renderPager() {

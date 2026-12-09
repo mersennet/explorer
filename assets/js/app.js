@@ -30,7 +30,7 @@ const NAV = [
 function buildShell() {
   const nav = NAV.map((n) => {
     if (n.section) return `<div class="nav-section-label">${n.section}</div>`;
-    if (n.external) return `<a class="nav-item" href="${n.href}" target="_blank" rel="noopener" title="${n.label} — opens the trade terminal">
+    if (n.external) return `<a class="nav-item" href="${n.href}" target="_blank" rel="noopener" title="${n.label} (opens the trade terminal)">
       ${icon(n.ico)}<span class="nav-label">${n.label} <span style="opacity:.55">↗</span></span></a>`;
     return `<a class="nav-item ${n.privacy ? 'privacy' : ''}" data-route="${n.mod}" href="/${n.route}">
       ${icon(n.ico)}<span class="nav-label">${n.label}</span></a>`;
@@ -138,7 +138,7 @@ function wire() {
   if (savedAccount) showAccount(savedAccount);
   walletBtn.onclick = async () => {
     if (window.__account) { navigate(`address/${window.__account}`); return; }
-    if (!window.ethereum) { toast('No wallet found — install MetaMask or open in a wallet browser'); return; }
+    if (!window.ethereum) { toast('No wallet found. Install MetaMask or open in a wallet browser'); return; }
     try {
       await window.ethereum.request({ method: 'wallet_addEthereumChain', params: [{
         chainId: CONFIG.chainIdHex, chainName: CONFIG.chainName,
@@ -146,7 +146,7 @@ function wire() {
         rpcUrls: [CONFIG.canonicalRpc], blockExplorerUrls: [location.origin],
       }]});
       const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
-      if (accounts && accounts[0]) { showAccount(accounts[0]); toast('Connected — Mersennet is in your wallet'); }
+      if (accounts && accounts[0]) { showAccount(accounts[0]); toast('Connected: Mersennet is in your wallet'); }
       else toast('Mersennet added to wallet');
     } catch (e) { toast('Cancelled'); }
   };

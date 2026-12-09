@@ -181,7 +181,7 @@ export default async function txs() {
     const note = document.createElement('div');
     note.className = 'banner info idx-hint';
     note.style.cssText = 'margin:14px 18px';
-    note.innerHTML = `${icon('network',14)} Indexer offline — showing transactions from the latest blocks only. Deep history is unavailable.`;
+    note.innerHTML = `${icon('network',14)} Indexer offline: showing transactions from the latest blocks only. Deep history is unavailable.`;
     card.querySelector('.card-title').after(note);
   }
 
