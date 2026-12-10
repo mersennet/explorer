@@ -1018,6 +1018,9 @@ CREATE INDEX IF NOT EXISTS idx_tx_from            ON transactions (from_addr);
 CREATE INDEX IF NOT EXISTS idx_tx_to              ON transactions (to_addr);
 CREATE INDEX IF NOT EXISTS idx_tx_timestamp       ON transactions (timestamp);
 CREATE INDEX IF NOT EXISTS idx_tx_method          ON transactions (method_id);
+-- Collateral deposits/withdrawals and reward claims of one wallet (the trade terminal's account
+-- summary): 13 s for a wallet with 1.5M transactions without it, 0.1 s with it (10 Dec 2026).
+CREATE INDEX IF NOT EXISTS idx_tx_flows           ON transactions (from_addr, method_id) WHERE method_id IN ('0xbad4a01f','0x6112fe2e','0xef5cfb8c');
 CREATE TABLE IF NOT EXISTS verified_contracts (
     address          text PRIMARY KEY,
     contract_name    text NOT NULL,
