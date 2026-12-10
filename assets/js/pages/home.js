@@ -66,7 +66,7 @@ export default async function home() {
     document.getElementById('kpis').innerHTML = `
       ${stat('blocks', 'Latest block', '#' + fmtNum(latest), timeAgo(blocks[0]?.timestamp), sparkline(tpsSeries.map(x=>x+0.2)))}
       ${stat('pulse', 'Throughput', tps.toFixed(2) + ' tps', RECENT + '-block avg')}
-      ${stat('gas', 'Network fee', fee != null ? `${+fee.toPrecision(2)} MRSN` : '-', fee != null ? `${mrsnUsd ? `≈ $${(fee * mrsnUsd).toFixed(4)} · ` : ''}a transfer · base fee ${fmtGwei(hexToNum(gas))}` : 'EIP-1559')}
+      ${stat('gas', 'Network fee', fee != null ? `${+fee.toPrecision(2)} MRSN` : '-', fee != null ? `a transfer · base fee ${fmtGwei(hexToNum(gas))}` : 'EIP-1559')}
       ${stat('validators', 'Validators', fmtNum((vals || []).length), compact(Number(totalStake / (10n ** 18n))) + ' MRSN staked')}
       ${stat('coins', 'Supply cap', '618.97M', '2⁸⁹−1 · Mersenne prime')}
       ${stat('clock', 'Block time', '~' + CONFIG.blockTimeSecs + 's', 'leader-gated BFT')}

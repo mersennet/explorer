@@ -1,0 +1,25 @@
+/* CALM (10 Dec 2026): the same treatment as trade.mersennet.com. The founder's words for the
+   phosphor look: "I feel I have sand on my eyes". No scanlines, glow or vignette; a neutral
+   dark ground with green kept for actions and rising values; a text face for words and the mono
+   face for numbers, hashes and addresses; nothing under 12 px; labels in normal case; slightly
+   round corners. A layer over tokens.css, base.css and components.css: unlink this file to go
+   back. The light theme keeps its own palette. */
+html:not(.light) {
+  --bg: #0c0e0d; --bg-surface: #121514; --bg-card: #141817; --bg-card-2: #181c1a; --bg-elev: #202523; --bg-hover: #252b28;
+  --border: #262b29; --border-soft: #1c211f;
+  --accent: #2fcf73; --accent-bright: #b9f3cf; --accent-dim: #2fcf73; --accent-block: #173824;
+  --text: #e9ecea; --text-2: #b4bbb7; --text-3: #8e9792;
+  --up: #2fcf73; --down: #f0564a;
+  --grad-hero: none; --shadow-glow: 0 0 0 1px #262b29; --shadow-glow-teal: 0 0 0 1px #262b29;
+}
+:root {
+  --font-ui: 'Schibsted Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --fs-xs: 12px; --fs-sm: 12.5px; --fs-base: 14px; --fs-md: 15px;
+  --radius-xs: 2px; --radius: 5px; --radius-lg: 8px; --radius-xl: 10px; --radius-pill: 6px;
+}
+body::after { display: none !important; }
+/* Words are words: no spaced capitals, no glow (rules in the sheets above and inline styles alike). */
+* { text-transform: none !important; letter-spacing: normal !important; text-shadow: none !important; }
+.brand .wordmark { text-transform: uppercase !important; letter-spacing: .04em !important; font-family: var(--font-display); }
+/* Numbers, hashes and addresses keep the mono face, aligned in columns. */
+.mono, code, pre, td, .stat .value, .hash, .addr, input { font-family: var(--font-mono) !important; font-variant-numeric: tabular-nums; }
