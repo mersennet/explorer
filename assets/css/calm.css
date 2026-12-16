@@ -23,3 +23,48 @@ body::after { display: none !important; }
 .brand .wordmark { text-transform: uppercase !important; letter-spacing: .04em !important; font-family: var(--font-display); }
 /* Numbers, hashes and addresses keep the mono face, aligned in columns. */
 .mono, code, pre, td, .stat .value, .hash, .addr, input { font-family: var(--font-mono) !important; font-variant-numeric: tabular-nums; }
+
+/* ONE MENU (16 Dec 2026): the same list, width, row height, type and colours as the trading
+   terminal's menu (assets/js/menu.js, trade web Sidebar.tsx). */
+:root { --sidebar-w: 180px; --sidebar-w-collapsed: 52px; --header-h: 48px; }
+.sidebar { padding: 0; gap: 0; background: var(--bg-surface); border-right: 1px solid var(--border); overflow: hidden; }
+.brand { height: 48px; padding: 0 12px; gap: 8px; border-bottom: 1px solid var(--border); flex: none; box-sizing: border-box; }
+.brand img { width: 30px; height: 30px; flex: none; }
+.brand .wordmark { font-family: var(--font-ui) !important; font-size: 12px; letter-spacing: .08em !important; }
+.menu { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; padding: 4px 8px 28px;
+  scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+.nav-group { flex: none; }
+.nav-group.last { margin-top: auto; }
+.nav-group.last .nav-section-label { border-top: 1px solid var(--border); margin-top: 6px; }
+.nav-section-label { font-size: 12px; font-weight: 500; padding: 12px 12px 4px; }
+.nav-item, .menu .nav-item.active { font-size: 13px; line-height: 19.5px; font-weight: 500; padding: 6px 12px; gap: 10px; border-radius: 0; margin-bottom: 2px; }
+.nav-item .ico { width: 16px; height: 16px; margin: 0 2px; opacity: 1; }
+.nav-fold { display: flex; align-items: center; }
+.nav-fold .nav-item { flex: 1; min-width: 0; }
+.nav-toggle { flex: none; width: 32px; height: 32px; display: flex; align-items: center; justify-content: center;
+  background: none; border: 0; color: var(--text-3); cursor: pointer; }
+.nav-toggle:hover { background: var(--bg-hover); color: var(--text); }
+.nav-toggle .ico { transition: transform .15s var(--ease); }
+.nav-group.open .nav-toggle .ico { transform: rotate(90deg); }
+.nav-fold-items { display: none; }
+/* Open, the line becomes a group heading like the others. */
+.shell:not(.collapsed) .nav-group.open .nav-fold .nav-item { font-size: 12px; line-height: 18px; color: var(--text-3); padding: 12px 12px 4px; margin: 0; }
+.shell:not(.collapsed) .nav-group.open .nav-fold .nav-item:hover { background: none; color: var(--text); }
+.shell:not(.collapsed) .nav-group.open .nav-fold .nav-item .ico { display: none; }
+.nav-group.open .nav-fold-items { display: block; }
+.topbar { background: var(--bg-surface); border-bottom-color: var(--border); backdrop-filter: none; }
+.topbar .searchbar input { height: 34px; }
+.foot { display: flex; gap: 18px; justify-content: center; padding: 16px; border-top: 1px solid var(--border-soft); font-size: 12.5px; color: var(--text-3); }
+.foot a:hover { color: var(--text); }
+@media (min-width: 901px) {
+  .collapsed .brand { justify-content: center; padding: 0; }
+  .collapsed .menu { padding: 4px 6px 28px; }
+  .collapsed .nav-item { padding: 6px 0; }
+  .collapsed .nav-toggle, .collapsed .nav-fold-items { display: none !important; }
+  .collapsed .nav-group + .nav-group { border-top: 1px solid var(--border); margin-top: 6px; padding-top: 6px; }
+  .collapsed .nav-group.last { margin-top: auto; }
+}
+@media (max-width: 900px) { .sidebar { width: 248px; } .nav-item, .menu .nav-item.active { padding: 9px 12px; } }
+/* Section titles: plain, as in the terminal (they were a green band). */
+.card-title, html.light .card-title { background: transparent; color: var(--text-2); font-size: 12.5px; font-weight: 600; padding: 9px 12px; border-bottom: 1px solid var(--border-soft); }
+.card-title > span { display: inline-flex; align-items: center; gap: 7px; }

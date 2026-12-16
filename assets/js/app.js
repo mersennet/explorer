@@ -2,51 +2,18 @@
 // live network status, then start the router.
 import { CONFIG } from './config.js';
 import { startRouter, navigate } from './router.js';
-import { icon, logoSvg, toast } from './ui.js';
+import { icon, toast } from './ui.js';
+import { menuHtml, wireMenu } from './menu.js';
 import { rpcSafe, getChainId, getMarkets } from './rpc.js';
 import { ws } from './ws.js';
 import { api } from './api.js';
 
-const NAV = [
-  { section: 'Overview' },
-  { mod: 'home', label: 'Dashboard', ico: 'home', route: '' },
-  { mod: 'blocks', label: 'Blocks', ico: 'blocks', route: 'blocks' },
-  { mod: 'txs', label: 'Transactions', ico: 'tx', route: 'txs' },
-  { mod: 'accounts', label: 'Accounts', ico: 'account', route: 'accounts' },
-  { section: 'Network' },
-  { mod: 'validators', label: 'Validators', ico: 'validators', route: 'validators' },
-  { mod: 'clob', label: 'Order Books', ico: 'clob', route: 'clob' },
-  { mod: 'tokenomics', label: 'Tokenomics', ico: 'coins', route: 'tokenomics' },
-  { mod: 'network', label: 'Network', ico: 'network', route: 'network' },
-  { mod: 'upgrades', label: 'Protocol Upgrades', ico: 'layers', route: 'upgrades' },
-  // Staking lives in the terminal (delegation, self-stake, registration); an
-  // explorer visitor should not have to hunt for it (operator feedback).
-  { label: 'Staking', ico: 'coins', href: 'https://trade.mersennet.com/staking', external: true },
-  { section: 'Privacy / ZK', privacy: true },
-  { mod: 'privacy', label: 'Privacy Hub', ico: 'privacy', route: 'privacy', privacy: true },
-  { mod: 'verify', label: 'Verifiable Chain', ico: 'verify', route: 'verify', privacy: true },
-];
-
 function buildShell() {
-  const nav = NAV.map((n) => {
-    if (n.section) return `<div class="nav-section-label">${n.section}</div>`;
-    if (n.external) return `<a class="nav-item" href="${n.href}" target="_blank" rel="noopener" title="${n.label} (opens the trade terminal)">
-      ${icon(n.ico)}<span class="nav-label">${n.label} <span style="opacity:.55">↗</span></span></a>`;
-    return `<a class="nav-item ${n.privacy ? 'privacy' : ''}" data-route="${n.mod}" href="/${n.route}">
-      ${icon(n.ico)}<span class="nav-label">${n.label}</span></a>`;
-  }).join('');
-
   document.getElementById('app').innerHTML = `
     <div class="shell" id="shell">
       <aside class="sidebar" id="sidebar">
-        <a class="brand" href="/">${logoSvg(30)}<span class="wordmark">Mersennet</span></a>
-        ${nav}
-        <div style="margin-top:auto;padding:12px 8px" class="nav-foot">
-          <a class="nav-item" href="${CONFIG.links.docs}" target="_blank">${icon('ext')}<span class="nav-label">Docs</span></a>
-          <a class="nav-item" href="https://status.mersennet.com" target="_blank">${icon('ext')}<span class="nav-label">Status</span></a>
-          <a class="nav-item" href="https://t.me/Mersennet" target="_blank" rel="noopener">${icon('ext')}<span class="nav-label">Telegram</span></a>
-          <a class="nav-item" href="https://discord.gg/aJSQ63PUes" target="_blank" rel="noopener">${icon('ext')}<span class="nav-label">Discord</span></a>
-        </div>
+        <a class="brand" href="/"><img src="/assets/logo.png" width="30" height="30" alt=""><span class="wordmark">Mersennet</span></a>
+        ${menuHtml()}
       </aside>
       <div class="main">
         <header class="topbar">
@@ -60,6 +27,7 @@ function buildShell() {
           <button class="btn primary" id="walletBtn" aria-label="Connect wallet to open your address">${icon('wallet', 16)}<span class="hide-sm">Connect</span></button>
         </header>
         <main class="content"><div id="view"></div></main>
+        <footer class="foot"><a href="https://t.me/Mersennet" target="_blank" rel="noopener">Telegram</a><a href="https://discord.gg/aJSQ63PUes" target="_blank" rel="noopener">Discord</a><a href="${CONFIG.links.docs}" target="_blank" rel="noopener">Docs</a></footer>
       </div>
     </div>`;
 }
@@ -75,6 +43,7 @@ function wire() {
   };
   document.getElementById('themeBtn').innerHTML = icon(saved === 'light' ? 'sun' : 'moon', 16);
 
+  wireMenu(document.getElementById('sidebar'));
   // sidebar collapse / mobile
   document.getElementById('menuBtn').onclick = () => {
     if (window.innerWidth <= 900) document.getElementById('sidebar').classList.toggle('open');
