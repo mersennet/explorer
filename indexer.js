@@ -54,7 +54,7 @@ async function rpcParallel(calls, concurrency = CONCURRENCY) {
         const chunkResults = await Promise.all(
             chunk.map(([method, params]) => rpc(method, params).catch(err => {
                 console.error(`[rpc] ${method} failed:`, err.message);
-                return null;
+                return undefined; // not answered; null is an answer ("no such block")
             }))
         );
         for (let j = 0; j < chunkResults.length; j++) results[i + j] = chunkResults[j];
@@ -225,6 +225,242 @@ function extractTokenTransfers(logs) {
     return transfers;
 }
 
+// ─── Reorg safety ────────────────────────────────────────────────────────────
+// After a network split heals, a node on the side that lost rolls back its
+// unfinalized blocks (up to 256) and follows the other branch. Blocks indexed
+// from the abandoned branch are found by hash, removed with their transactions
+// and transfers, and indexing resumes where the branches part.
+const REORG_SEARCH_DEPTH = parseInt(process.env.REORG_SEARCH_DEPTH) || 1024;
+
+async function storedHash(n) {
+    const r = await pool.query('SELECT hash FROM blocks WHERE number = $1', [n]);
+    return r.rows[0] ? r.rows[0].hash : null;
+}
+
+// The lowest indexed height the node no longer holds, or null when the index
+// still matches the node (or the node cannot be asked right now).
+async function findReorgPoint(tip) {
+    const top = await pool.query(
+        'SELECT number, hash FROM blocks WHERE number <= $1 ORDER BY number DESC LIMIT 1', [tip]);
+    if (!top.rows[0]) return null;
+    const topNum = Number(top.rows[0].number);
+    let nodeBlock;
+    try {
+        nodeBlock = await rpc('eth_getBlockByNumber', ['0x' + topNum.toString(16), false]);
+    } catch (e) {
+        return null;
+    }
+    if (nodeBlock && nodeBlock.hash === top.rows[0].hash) return null;
+    const floor = Math.max(0, topNum - REORG_SEARCH_DEPTH);
+    let fork = topNum;
+    for (let n = topNum - 1; n >= floor; n--) {
+        const mine = await storedHash(n);
+        if (!mine) continue; // a gap in the index: look further down
+        const b = await rpc('eth_getBlockByNumber', ['0x' + n.toString(16), false]);
+        if (b && b.hash === mine) return fork;
+        fork = n;
+    }
+    // Deeper than we look: rewind that far; the next cycle checks again below.
+    return fork;
+}
+
+async function rewindTo(fork) {
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        await uncountAddresses(client, fork);
+        const t = await client.query('DELETE FROM token_transfers WHERE block_number >= $1', [fork]);
+        const x = await client.query('DELETE FROM transactions WHERE block_number >= $1', [fork]);
+        const b = await client.query('DELETE FROM blocks WHERE number >= $1', [fork]);
+        await client.query(
+            `INSERT INTO indexer_state (key, value, updated_at) VALUES ('last_indexed_block', $1, NOW())
+             ON CONFLICT (key) DO UPDATE SET value = $1, updated_at = NOW()`,
+            [String(fork - 1)]
+        );
+        await client.query('COMMIT');
+        console.warn(`[indexer] REORG: the node no longer holds blocks from ${fork} (it followed another branch); removed ${b.rowCount} blocks, ${x.rowCount} txs, ${t.rowCount} transfers; re-indexing from ${fork}`);
+    } catch (e) {
+        await client.query('ROLLBACK');
+        throw e;
+    } finally {
+        client.release();
+    }
+    indexedBlock = fork - 1;
+}
+
+// ─── Addresses: transaction counts and balances ──────────────────────────────
+// One row per address that appears in the index, for the explorer's Addresses
+// page. Counts follow the index (each block range is added once, a branch switch
+// takes its blocks off again in the same database transaction), so a ranking is
+// an index lookup; counting all transactions on every request took 24 s at 36 M.
+// Balances are the native MRSN of each address, read from the node.
+const STATS_KEY = 'address_stats_block';
+const STATS_CHUNK = parseInt(process.env.STATS_CHUNK) || 100000;
+const STATS_INTERVAL = parseInt(process.env.STATS_INTERVAL) || 5 * 60 * 1000;
+const COUNT_SQL = `SELECT addr, count(*)::bigint AS n FROM (
+        SELECT from_addr AS addr FROM transactions WHERE block_number BETWEEN $1 AND $2
+        UNION ALL
+        SELECT to_addr AS addr FROM transactions WHERE block_number BETWEEN $1 AND $2 AND to_addr IS NOT NULL
+    ) u GROUP BY addr`;
+
+// The last counted block; locks the row so counting and a branch switch take turns.
+async function lockStatsCursor(client) {
+    await client.query(`INSERT INTO indexer_state (key, value) VALUES ($1, '-1') ON CONFLICT (key) DO NOTHING`, [STATS_KEY]);
+    const r = await client.query('SELECT value FROM indexer_state WHERE key = $1 FOR UPDATE', [STATS_KEY]);
+    return parseInt(r.rows[0].value);
+}
+
+async function setStatsCursor(client, n) {
+    await client.query('UPDATE indexer_state SET value = $2, updated_at = NOW() WHERE key = $1', [STATS_KEY, String(n)]);
+}
+
+// Blocks from `fork` are about to be deleted: take their transactions off the counts.
+async function uncountAddresses(client, fork) {
+    const cursor = await lockStatsCursor(client);
+    if (cursor < fork) return;
+    await client.query(`UPDATE address_stats a SET tx_count = a.tx_count - c.n FROM (${COUNT_SQL}) c WHERE a.addr = c.addr`, [fork, cursor]);
+    await setStatsCursor(client, fork - 1);
+}
+
+async function countAddresses() {
+    for (;;) {
+        const client = await pool.connect();
+        try {
+            await client.query('BEGIN');
+            const cursor = await lockStatsCursor(client);
+            const top = await client.query(`SELECT value FROM indexer_state WHERE key = 'last_indexed_block'`);
+            const last = top.rows[0] ? parseInt(top.rows[0].value) : -1;
+            const to = Math.min(last, cursor + STATS_CHUNK);
+            if (to <= cursor) { await client.query('COMMIT'); return; }
+            const range = [cursor + 1, to];
+            await client.query(`INSERT INTO address_stats (addr, tx_count) ${COUNT_SQL}
+                ON CONFLICT (addr) DO UPDATE SET tx_count = address_stats.tx_count + EXCLUDED.tx_count`, range);
+            // Addresses that never sent or received a transaction themselves: proposers, created
+            // contracts, token holders.
+            await client.query(`INSERT INTO address_stats (addr, tx_count) SELECT DISTINCT addr, 0 FROM (
+                    SELECT miner AS addr FROM blocks WHERE number BETWEEN $1 AND $2
+                    UNION ALL SELECT contract_address FROM transactions WHERE block_number BETWEEN $1 AND $2 AND contract_address IS NOT NULL
+                    UNION ALL SELECT from_addr FROM token_transfers WHERE block_number BETWEEN $1 AND $2
+                    UNION ALL SELECT to_addr FROM token_transfers WHERE block_number BETWEEN $1 AND $2
+                ) u WHERE addr ~ '^0x[0-9a-f]{40}$' ON CONFLICT (addr) DO NOTHING`, range);
+            await setStatsCursor(client, to);
+            await client.query('COMMIT');
+            if (to >= last) return;
+        } catch (e) {
+            await client.query('ROLLBACK').catch(() => {});
+            throw e;
+        } finally {
+            client.release();
+        }
+    }
+}
+
+async function readBalances() {
+    const addrs = (await pool.query('SELECT addr FROM address_stats')).rows.map((r) => r.addr);
+    for (let i = 0; i < addrs.length; i += 500) {
+        const part = addrs.slice(i, i + 500);
+        const hex = await rpcParallel(part.map((a) => ['eth_getBalance', [a, 'latest']]));
+        const ok = part.map((a, j) => [a, hex[j]]).filter(([, v]) => v != null); // a failed read keeps the last value
+        if (!ok.length) continue;
+        await pool.query(`UPDATE address_stats a SET balance = v.balance FROM
+                (SELECT unnest($1::text[]) AS addr, unnest($2::numeric[]) AS balance) v
+            WHERE a.addr = v.addr AND a.balance IS DISTINCT FROM v.balance`,
+            [ok.map(([a]) => a), ok.map(([, v]) => hexToBigStr(v))]);
+    }
+    if (addrs.length) await setState('address_balances_at', Math.floor(Date.now() / 1000));
+}
+
+// Ordered by the columns themselves: a bare "balance" would mean the text in the output.
+async function topAddresses(sort, limit, offset = 0) {
+    const order = sort === 'balance' ? 'a.balance DESC, a.tx_count DESC' : 'a.tx_count DESC, a.balance DESC';
+    return (await pool.query(`SELECT a.addr, a.tx_count::float8 AS tx_count, a.balance::text AS balance
+        FROM address_stats a ORDER BY ${order}, a.addr LIMIT $1 OFFSET $2`, [limit, offset])).rows;
+}
+
+// Transactions of one address: counted for an ordinary one, the kept count for a busy one
+// (the order book's 36 M took 12 s). The kept count lags up to five minutes and has a
+// transaction from an address to itself twice.
+const COUNT_EXACTLY_BELOW = 20000;
+async function addressTxTotal(addr) {
+    const kept = (await pool.query('SELECT tx_count::float8 AS n FROM address_stats WHERE addr = $1', [addr])).rows[0];
+    if (kept && kept.n >= COUNT_EXACTLY_BELOW) return kept.n;
+    return (await pool.query('SELECT count(*)::int AS n FROM transactions WHERE from_addr = $1 OR to_addr = $1', [addr])).rows[0].n;
+}
+
+let refreshingStats = false;
+async function refreshAddressStats() {
+    if (refreshingStats) return;
+    refreshingStats = true;
+    try {
+        await countAddresses();
+        await readBalances();
+    } catch (e) {
+        console.error('[addresses] refresh failed:', e.message);
+    } finally {
+        refreshingStats = false;
+    }
+}
+
+// ─── One range of blocks ─────────────────────────────────────────────────────
+// Blocks with their transactions, receipts and token transfers. Throws when the node
+// did not answer for any part of it; a block the node says it does not have (pruned,
+// or block 0) is left out.
+async function fetchRange(start, end) {
+    const calls = [];
+    for (let b = start; b <= end; b++) calls.push(['eth_getBlockByNumber', ['0x' + b.toString(16), true]]);
+    const answers = await rpcParallel(calls);
+    const failed = answers.filter((b) => b === undefined).length;
+    if (failed) throw new Error(`${failed} of ${calls.length} blocks did not load`);
+    const blocks = answers.filter(Boolean);
+    const txs = blocks.flatMap(extractTxs);
+    const receipts = txs.length ? await rpcParallel(txs.map((tx) => ['eth_getTransactionReceipt', [tx.hash]])) : [];
+    if (receipts.some((r) => r === undefined)) throw new Error('receipts did not load');
+    receipts.forEach((r, i) => { if (r && r.contractAddress) txs[i]._contractAddress = r.contractAddress.toLowerCase(); });
+    const logs = await rpc('eth_getLogs', [{ fromBlock: '0x' + start.toString(16), toBlock: '0x' + end.toString(16), topics: [TRANSFER_TOPIC] }]);
+    return { blocks, txs, receipts, transfers: extractTokenTransfers(logs) };
+}
+
+async function storeRange(client, { blocks, txs, receipts, transfers }) {
+    if (blocks.length) await insertBlocksWithClient(client, blocks);
+    if (txs.length) await insertTxsWithClient(client, txs);
+    if (receipts.some(Boolean)) await updateReceiptsWithClient(client, receipts);
+    if (transfers.length) await insertTokenTransfersWithClient(client, transfers);
+}
+
+// Blocks missing inside the index (from before fetchRange insisted on complete answers):
+// read and stored one by one, when they fit between their neighbours by hash.
+async function fillGaps(limit = 1000) {
+    const gaps = await pool.query(`SELECT number + 1 AS lo, nx - 1 AS hi FROM
+        (SELECT number, lead(number) OVER (ORDER BY number) AS nx FROM blocks) b WHERE nx - number > 1 ORDER BY 1`);
+    const missing = gaps.rows.flatMap((g) => Array.from({ length: Number(g.hi) - Number(g.lo) + 1 }, (_, i) => Number(g.lo) + i)).slice(0, limit);
+    let filled = 0;
+    for (const n of missing) {
+        const range = await fetchRange(n, n);
+        const block = range.blocks[0];
+        if (!block || block.parentHash !== await storedHash(n - 1)) continue;
+        const client = await pool.connect();
+        try {
+            await client.query('BEGIN');
+            const cursor = await lockStatsCursor(client);
+            await storeRange(client, range);
+            if (n <= cursor) {
+                await client.query(`INSERT INTO address_stats (addr, tx_count) ${COUNT_SQL}
+                    ON CONFLICT (addr) DO UPDATE SET tx_count = address_stats.tx_count + EXCLUDED.tx_count`, [n, n]);
+            }
+            await client.query('COMMIT');
+            noteInserted(range.txs.length, 1, range.transfers.length);
+            filled++;
+        } catch (e) {
+            await client.query('ROLLBACK').catch(() => {});
+            throw e;
+        } finally {
+            client.release();
+        }
+    }
+    if (missing.length) console.log(`[indexer] ${missing.length} blocks were missing inside the index, ${filled} filled`);
+    return filled;
+}
+
 // ─── Main indexer loop ───────────────────────────────────────────────────────
 async function indexChain() {
     if (indexing) return;
@@ -238,6 +474,12 @@ async function indexChain() {
         const savedBlock = parseInt(await getState('last_indexed_block')) || -1;
         if (indexedBlock < savedBlock) indexedBlock = savedBlock;
 
+        // Before anything else: is what we indexed still the node's chain?
+        if (indexedBlock >= 0) {
+            const fork = await findReorgPoint(indexedBlock);
+            if (fork !== null) await rewindTo(fork);
+        }
+
         if (latest <= indexedBlock) { indexing = false; return; }
 
         const startBlock = indexedBlock + 1;
@@ -250,42 +492,35 @@ async function indexChain() {
             const end = Math.min(start + BATCH_SIZE - 1, latest);
             const count = end - start + 1;
 
-            // Fetch blocks with full transaction objects
-            const blockCalls = [];
-            for (let b = start; b <= end; b++) {
-                blockCalls.push(['eth_getBlockByNumber', ['0x' + b.toString(16), true]]);
+            // Whatever did not load is asked for again next cycle: storing the rest used
+            // to leave holes nobody came back for (44 blocks by Dec 2026, see fillGaps).
+            let range;
+            try { range = await fetchRange(start, end); } catch (e) {
+                console.warn(`[indexer] blocks ${start}-${end} not complete (${e.message}); trying again next cycle`);
+                break;
             }
-            const blocks = await rpcParallel(blockCalls);
-            const validBlocks = blocks.filter(Boolean);
-
-            // Extract transactions
-            const allTxs = [];
-            for (const block of validBlocks) {
-                allTxs.push(...extractTxs(block));
-            }
-
-            // Fetch receipts for all transactions (gas_used, status, contract creation)
-            const receiptCalls = allTxs.map(tx => ['eth_getTransactionReceipt', [tx.hash]]);
-            const receipts = receiptCalls.length ? await rpcParallel(receiptCalls) : [];
-
-            // Attach contract_address from receipt to tx
-            for (let i = 0; i < allTxs.length; i++) {
-                if (receipts[i] && receipts[i].contractAddress) {
-                    allTxs[i]._contractAddress = receipts[i].contractAddress.toLowerCase();
-                }
-            }
-
-            // Fetch logs for token transfers
-            const logResult = await rpc('eth_getLogs', [{
-                fromBlock: '0x' + start.toString(16),
-                toBlock: '0x' + end.toString(16),
-                topics: [TRANSFER_TOPIC]
-            }]).catch(() => []);
-            const tokenTransfers = extractTokenTransfers(logResult);
+            const { blocks: validBlocks, txs: allTxs, receipts, transfers: tokenTransfers } = range;
 
             // Skip batch if all block fetches failed
             if (validBlocks.length === 0 && count > 0) {
                 console.error(`[indexer] All ${count} block fetches failed for ${start}-${end}, not advancing`);
+                break;
+            }
+
+            // The batch must continue what is stored (parent hashes link): a
+            // branch switch on the node between two requests is caught here and
+            // settled by the reorg check of the next cycle.
+            let prevHash = start > 0 ? await storedHash(start - 1) : null;
+            let prevNum = start - 1;
+            let linked = true;
+            for (const block of validBlocks) {
+                const n = hexToInt(block.number);
+                if (prevHash && n === prevNum + 1 && block.parentHash !== prevHash) { linked = false; break; }
+                prevHash = block.hash;
+                prevNum = n;
+            }
+            if (!linked) {
+                console.warn(`[indexer] blocks ${start}-${end} do not continue the indexed chain (the node switched branch); checking again next cycle`);
                 break;
             }
 
@@ -294,10 +529,7 @@ async function indexChain() {
             try {
                 await client.query('BEGIN');
 
-                if (validBlocks.length) await insertBlocksWithClient(client, validBlocks);
-                if (allTxs.length) await insertTxsWithClient(client, allTxs);
-                if (receipts.some(Boolean)) await updateReceiptsWithClient(client, receipts);
-                if (tokenTransfers.length) await insertTokenTransfersWithClient(client, tokenTransfers);
+                await storeRange(client, range);
 
                 await client.query(
                     `INSERT INTO indexer_state (key, value, updated_at) VALUES ('last_indexed_block', $1, NOW())
@@ -446,10 +678,7 @@ async function refreshTotals() {
     const [tx, bl, addr, tt] = await Promise.all([
         pool.query('SELECT count(*)::int as c FROM transactions'),
         pool.query('SELECT count(*)::int as c FROM blocks'),
-        pool.query(`SELECT count(DISTINCT addr)::int as c FROM (
-            SELECT from_addr as addr FROM transactions
-            UNION SELECT to_addr as addr FROM transactions WHERE to_addr IS NOT NULL
-        ) u`),
+        pool.query('SELECT count(*)::int as c FROM address_stats'),
         pool.query('SELECT count(*)::int as c FROM token_transfers'),
     ]);
     totals.base = { txs: tx.rows[0].c, blocks: bl.rows[0].c, addresses: addr.rows[0].c, transfers: tt.rows[0].c };
@@ -706,12 +935,9 @@ const server = http.createServer(async (req, res) => {
                      ORDER BY block_number DESC, tx_index DESC LIMIT $2 OFFSET $3`,
                     [addr, limit, offset]
                 ),
-                pool.query(
-                    'SELECT count(*)::int as c FROM transactions WHERE from_addr = $1 OR to_addr = $1',
-                    [addr]
-                ),
+                addressTxTotal(addr),
             ]);
-            return sendJSON(res, 200, { total: total.rows[0].c, page, limit, txs: data.rows });
+            return sendJSON(res, 200, { total, page, limit, txs: data.rows });
         }
 
         // ── Address token transfers ───────────────────
@@ -835,14 +1061,15 @@ const server = http.createServer(async (req, res) => {
 
         // ── Top accounts by tx count ──────────────────
         if (path === '/api/top-accounts') {
-            const { limit } = parsePagination(url);
-            const data = await pool.query(`
-                SELECT addr, count(*)::int as tx_count FROM (
-                    SELECT from_addr as addr FROM transactions
-                    UNION ALL SELECT to_addr as addr FROM transactions WHERE to_addr IS NOT NULL
-                ) u GROUP BY addr ORDER BY tx_count DESC LIMIT $1
-            `, [limit]);
-            return sendJSON(res, 200, { accounts: data.rows });
+            const { page, limit, offset } = parsePagination(url);
+            const sort = url.searchParams.get('sort') === 'balance' ? 'balance' : 'activity';
+            const at = await getState('address_balances_at');
+            if (!at) return sendJSON(res, 503, { error: 'the address ranking is being prepared' });
+            const [accounts, count] = await Promise.all([
+                topAddresses(sort, limit, offset),
+                pool.query('SELECT count(*)::int AS n FROM address_stats'),
+            ]);
+            return sendJSON(res, 200, { accounts, total: count.rows[0].n, page, limit, sort, balancesAt: Number(at) });
         }
 
         // ── Daily stats for charts ────────────────────
@@ -933,6 +1160,16 @@ CREATE INDEX IF NOT EXISTS idx_tx_from            ON transactions (from_addr);
 CREATE INDEX IF NOT EXISTS idx_tx_to              ON transactions (to_addr);
 CREATE INDEX IF NOT EXISTS idx_tx_timestamp       ON transactions (timestamp);
 CREATE INDEX IF NOT EXISTS idx_tx_method          ON transactions (method_id);
+-- Collateral deposits/withdrawals and reward claims of one wallet (the trade terminal's account
+-- summary): 13 s for a wallet with 1.5M transactions without it, 0.1 s with it (10 Dec 2026).
+CREATE INDEX IF NOT EXISTS idx_tx_flows           ON transactions (from_addr, method_id) WHERE method_id IN ('0xbad4a01f','0x6112fe2e','0xef5cfb8c');
+CREATE TABLE IF NOT EXISTS address_stats (
+    addr      text PRIMARY KEY,
+    tx_count  bigint NOT NULL DEFAULT 0,
+    balance   numeric NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_as_activity        ON address_stats (tx_count DESC);
+CREATE INDEX IF NOT EXISTS idx_as_balance         ON address_stats (balance DESC);
 CREATE TABLE IF NOT EXISTS verified_contracts (
     address          text PRIMARY KEY,
     contract_name    text NOT NULL,
@@ -982,6 +1219,9 @@ async function start() {
         console.log(`[api] Listening on 127.0.0.1:${PORT}`);
         indexChain();
         setInterval(indexChain, POLL_INTERVAL);
+        setTimeout(() => fillGaps().catch((e) => console.error('[indexer] filling gaps:', e.message)), 30000);
+        setTimeout(refreshAddressStats, 10000);
+        setInterval(refreshAddressStats, STATS_INTERVAL);
     });
 }
 
@@ -991,7 +1231,11 @@ async function shutdown(signal) {
     try { await pool.end(); } catch (e) { console.error('[indexer] Pool close error:', e.message); }
     process.exit(0);
 }
-process.on('SIGTERM', () => shutdown('SIGTERM'));
-process.on('SIGINT', () => shutdown('SIGINT'));
-
-start();
+if (require.main === module) {
+    process.on('SIGTERM', () => shutdown('SIGTERM'));
+    process.on('SIGINT', () => shutdown('SIGINT'));
+    start();
+} else {
+    // Tests (test/reorg.test.js) drive one indexing cycle at a time.
+    module.exports = { initSchema, indexChain, refreshAddressStats, topAddresses, fillGaps, pool, getState };
+}

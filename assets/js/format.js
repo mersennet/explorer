@@ -67,7 +67,7 @@ export const shortAddr = (a) => shortHash(a, 6, 4);
 
 export function timeAgo(unixSecs) {
   const t = typeof unixSecs === 'string' && unixSecs.startsWith('0x') ? hexToNum(unixSecs) : Number(unixSecs);
-  if (!t) return '—';
+  if (!t) return '-';
   const ms = t > 1e12 ? t : t * 1000;
   let d = Math.max(0, (Date.now() - ms) / 1000);
   if (d < 1) return 'just now';
@@ -78,7 +78,7 @@ export function timeAgo(unixSecs) {
 }
 export function fmtTime(unixSecs) {
   const t = typeof unixSecs === 'string' && unixSecs.startsWith('0x') ? hexToNum(unixSecs) : Number(unixSecs);
-  if (!t) return '—';
+  if (!t) return '-';
   const ms = t > 1e12 ? t : t * 1000;
   return new Date(ms).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'medium' });
 }
@@ -91,7 +91,7 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
  */
 export function fmtUtcShort(input, seconds = false) {
   const d = new Date(input);
-  if (Number.isNaN(d.getTime())) return '—';
+  if (Number.isNaN(d.getTime())) return '-';
   const p = (n) => String(n).padStart(2, '0');
   const t = `${p(d.getUTCHours())}:${p(d.getUTCMinutes())}${seconds ? `:${p(d.getUTCSeconds())}` : ''}`;
   return `${DAYS[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]}, ${t}`;

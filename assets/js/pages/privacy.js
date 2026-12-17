@@ -25,7 +25,7 @@ export default async function privacy() {
         <span class="badge teal">${icon('shield',12)} BN254 · Poseidon</span>
       </div>
       <h1>Account-level privacy,<br><span class="g">made verifiable.</span></h1>
-      <div class="tagline">A shielded pool whose anonymity set grows every block — the explorer sees only aggregates, never identities.</div>
+      <div class="tagline">A shielded pool whose anonymity set grows every block. The explorer sees only aggregates, never identities.</div>
     </section>
     <div id="forkBanner" style="margin-bottom:16px"></div>
 
@@ -34,7 +34,7 @@ export default async function privacy() {
     <div class="card pad glow-teal" id="rootCard" style="margin-bottom:14px">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
         <div style="color:var(--text-3);font-size:var(--fs-xs);text-transform:uppercase;letter-spacing:.08em;font-weight:600;display:flex;align-items:center;gap:7px">${icon('tree',13)} Shielded state root</div>
-        <div class="badge teal" id="rootBlock">block —</div>
+        <div class="badge teal" id="rootBlock">block -</div>
       </div>
       <div class="root-readout" id="rootHash" style="margin-top:12px"><div class="sk line" style="height:24px;width:80%"></div></div>
     </div>
@@ -49,10 +49,10 @@ export default async function privacy() {
           <div class="arrow-x">${icon('arrow',18)}</div>
           <div class="step"><div class="h">${icon('tree',14)} 2 · Insert</div><div class="d">The commitment is appended as a leaf of the depth-${TREE_DEPTH} Merkle tree. The new <span class="mono" style="color:var(--teal)">shieldedStateRoot</span> is published on-chain each block.</div></div>
           <div class="arrow-x">${icon('arrow',18)}</div>
-          <div class="step"><div class="h">${icon('bolt',14)} 3 · Spend</div><div class="d">Spending reveals only a one-time <span class="mono" style="color:var(--down)">nullifier</span> proving the note exists and is unspent — without linking back to the commitment.</div></div>
+          <div class="step"><div class="h">${icon('bolt',14)} 3 · Spend</div><div class="d">Spending reveals only a one-time <span class="mono" style="color:var(--down)">nullifier</span> proving the note exists and is unspent, without linking back to the commitment.</div></div>
         </div>
         <div style="margin-top:16px;color:var(--text-2);font-size:var(--fs-sm);line-height:1.6">
-          The explorer only ever sees <strong style="color:var(--teal)">aggregates</strong>: the running root, the count of inserted notes, and the count of published nullifiers. Individual values, owners and links between notes are <strong>private by design</strong> — recoverable only by the holder of the spending key (or an explicit disclosure grant).
+          The explorer only ever sees <strong style="color:var(--teal)">aggregates</strong>: the running root, the count of inserted notes, and the count of published nullifiers. Individual values, owners and links between notes are <strong>private by design</strong>, recoverable only by the holder of the spending key (or an explicit disclosure grant).
         </div>
       </div>
       <div class="card pad">
@@ -73,7 +73,7 @@ export default async function privacy() {
 
     <!-- 4) SHIELDED CLOB -->
     <div class="card" style="margin-top:22px">
-      <div class="card-title"><span style="color:var(--teal)">${icon('clob',16)} Shielded CLOB — aggregate clearing context</span><span class="badge shielded" id="clobChip">${icon('lock',11)} identities hidden</span></div>
+      <div class="card-title"><span style="color:var(--teal)">${icon('clob',16)} Shielded CLOB: aggregate clearing context</span><span class="badge shielded" id="clobChip">${icon('lock',11)} identities hidden</span></div>
       <div style="padding:0 18px 4px;color:var(--text-3);font-size:var(--fs-xs)">Order owners and sizes are private; only mark price, open interest and clearing context are public.</div>
       <table class="tbl">
         <thead><tr><th>Market</th><th class="num">Mark</th><th class="num">Long OI</th><th class="num">Short OI</th><th class="num">Last clearing</th><th class="num">Last volume</th><th class="num">Liquidatable</th></tr></thead>
@@ -82,12 +82,12 @@ export default async function privacy() {
     </div>
     <div class="card" style="margin-top:14px">
       <div class="card-title"><span style="color:var(--teal)">${icon('pulse',16)} Private clearing tape</span><span class="badge teal" id="tapeChip">listening…</span></div>
-      <div style="padding:0 18px 4px;color:var(--text-3);font-size:var(--fs-xs)">Live clearings show price, matched size and intent count — counts, never identities.</div>
+      <div style="padding:0 18px 4px;color:var(--text-3);font-size:var(--fs-xs)">Live clearings show price, matched size and intent count: counts, never identities.</div>
       <table class="tbl">
         <thead><tr><th>When</th><th>Market</th><th class="num">Clearing price</th><th class="num">Matched size</th><th class="num">Intents</th></tr></thead>
         <tbody id="tapeBody"></tbody>
       </table>
-      <div id="tapeEmpty">${emptyState('Awaiting private clearings', 'Matched-order events stream here as the shielded CLOB clears — without revealing who traded.', 'pulse')}</div>
+      <div id="tapeEmpty">${emptyState('Awaiting private clearings', 'Matched-order events stream here as the shielded CLOB clears, without revealing who traded.', 'pulse')}</div>
     </div>
 
     <!-- 5) DISCLOSURE GRANTS + threshold mempool -->
@@ -95,14 +95,14 @@ export default async function privacy() {
       <div class="card pad glow-teal">
         <div class="card-title" style="padding:0 0 12px;border:none"><span style="color:var(--teal)">${icon('proof',16)} Disclosure grants</span><span class="badge teal">selective</span></div>
         <div style="color:var(--text-2);font-size:var(--fs-sm);line-height:1.65">
-          Privacy is not opacity. A note owner can mint a <strong style="color:var(--teal)">viewing grant</strong> that authorizes a specific party to read a scoped slice of their shielded activity — a single note, a market, or a time range — for audit, compliance or accounting.
+          Privacy is not opacity. A note owner can mint a <strong style="color:var(--teal)">viewing grant</strong> that authorizes a specific party to read a scoped slice of their shielded activity (a single note, a market, or a time range) for audit, compliance or accounting.
         </div>
         <div class="kv" style="margin-top:14px;grid-template-columns:150px 1fr">
           <div class="k">${icon('account',12)} Authorize</div><div class="v" style="font-family:var(--font-ui);color:var(--text-2)">owner signs a scoped read key</div>
           <div class="k">${icon('layers',12)} Scope</div><div class="v" style="font-family:var(--font-ui);color:var(--text-2)">note · market · time range</div>
           <div class="k">${icon('verify',12)} Verify</div><div class="v" style="font-family:var(--font-ui);color:var(--text-2)">grantee decrypts only granted data</div>
         </div>
-        <div style="margin-top:12px;color:var(--text-3);font-size:var(--fs-xs)">Grants are revocable and never expose the full key — the default remains private.</div>
+        <div style="margin-top:12px;color:var(--text-3);font-size:var(--fs-xs)">Grants are revocable and never expose the full key. The default remains private.</div>
       </div>
       <div class="card pad glow-teal">
         <div class="card-title" style="padding:0 0 12px;border:none"><span style="color:var(--teal)">${icon('lock',16)} Threshold-encrypted mempool</span><span class="badge teal">MEV-resistant</span></div>
@@ -135,9 +135,9 @@ export default async function privacy() {
     const el = document.getElementById('forkBanner');
     if (!el) return;
     if (active) {
-      el.innerHTML = `<div class="banner teal">${icon('check',15)} <span><strong>Privacy fork: active</strong> — the shielded pool is live; notes and proofs are populating.</span></div>`;
+      el.innerHTML = `<div class="banner teal">${icon('check',15)} <span><strong>Privacy fork: active</strong>. The shielded pool is live; notes and proofs are populating.</span></div>`;
     } else {
-      el.innerHTML = `<div class="banner warn">${icon('clock',15)} <span><strong>Privacy fork: pending</strong> — shielded accounts, the shielded order book and disclosure grants switch on with the privacy hard fork. Until then the pool is empty; this page shows how it will work.</span></div>`;
+      el.innerHTML = `<div class="banner warn">${icon('clock',15)} <span><strong>Privacy fork: pending</strong>. Shielded accounts, the shielded order book and disclosure grants switch on with the privacy hard fork. Until then the pool is empty; this page shows how it will work.</span></div>`;
     }
   };
 
@@ -150,7 +150,7 @@ export default async function privacy() {
     const shown = root ? root : '0x' + '0'.repeat(64);
     hashEl.innerHTML = `${esc(shown)} ${root ? copyBtn(root) : ''}`;
     if (!root) hashEl.style.color = 'var(--text-3)';
-    blkEl.textContent = pool.block ? 'block #' + fmtNum(pool.block) : 'block —';
+    blkEl.textContent = pool.block ? 'block #' + fmtNum(pool.block) : 'block -';
     if (bump && cardEl) { cardEl.classList.remove('heartbeat'); void cardEl.offsetWidth; cardEl.classList.add('heartbeat'); }
   }
 
@@ -164,7 +164,7 @@ export default async function privacy() {
       ${tile('bolt', 'Nullifiers', fmtNum(pool.nullifiers), 'notes spent')}
       ${started() || pool.eoa
         ? tile('account', 'Transparent EOAs', fmtNum(pool.eoa), 'shieldable accounts')
-        : tile('account', 'Transparent EOAs', '—', 'counted from the privacy fork')}`;
+        : tile('account', 'Transparent EOAs', '-', 'counted from the privacy fork')}`;
     if (bump) {
       const set = el.querySelector('.stat .value .tick');
       if (set) { set.classList.remove('bumped'); void set.offsetWidth; set.classList.add('bumped'); }
@@ -253,7 +253,7 @@ export default async function privacy() {
     if (!alive || !c) return;
     const mk = MARKETS.find((x) => x.id === hexToNum(c.market_id));
     tape.unshift({
-      sym: mk ? mk.symbol : (c.market_id != null ? 'Market ' + hexToNum(c.market_id) : '—'),
+      sym: mk ? mk.symbol : (c.market_id != null ? 'Market ' + hexToNum(c.market_id) : '-'),
       price: hexToNum(c.clearing_price),
       size: hexToNum(c.matched_size),
       intents: hexToNum(c.intent_count),

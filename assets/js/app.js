@@ -2,52 +2,16 @@
 // live network status, then start the router.
 import { CONFIG } from './config.js';
 import { startRouter, navigate } from './router.js';
-import { icon, logoSvg, toast } from './ui.js';
+import { icon, toast } from './ui.js';
+import { menuHtml, wireMenu } from './menu.js';
 import { rpcSafe, getChainId, getMarkets } from './rpc.js';
 import { ws } from './ws.js';
 import { api } from './api.js';
 
-const NAV = [
-  { section: 'Overview' },
-  { mod: 'home', label: 'Dashboard', ico: 'home', route: '' },
-  { mod: 'blocks', label: 'Blocks', ico: 'blocks', route: 'blocks' },
-  { mod: 'txs', label: 'Transactions', ico: 'tx', route: 'txs' },
-  { mod: 'accounts', label: 'Accounts', ico: 'account', route: 'accounts' },
-  { section: 'Network' },
-  { mod: 'validators', label: 'Validators', ico: 'validators', route: 'validators' },
-  { mod: 'clob', label: 'Order Books', ico: 'clob', route: 'clob' },
-  { mod: 'tokenomics', label: 'Tokenomics', ico: 'coins', route: 'tokenomics' },
-  { mod: 'network', label: 'Network', ico: 'network', route: 'network' },
-  { mod: 'upgrades', label: 'Protocol Upgrades', ico: 'layers', route: 'upgrades' },
-  // Staking lives in the terminal (delegation, self-stake, registration); an
-  // explorer visitor should not have to hunt for it (operator feedback).
-  { label: 'Staking', ico: 'coins', href: 'https://trade.mersennet.com/staking', external: true },
-  { section: 'Privacy / ZK', privacy: true },
-  { mod: 'privacy', label: 'Privacy Hub', ico: 'privacy', route: 'privacy', privacy: true },
-  { mod: 'verify', label: 'Verifiable Chain', ico: 'verify', route: 'verify', privacy: true },
-];
-
 function buildShell() {
-  const nav = NAV.map((n) => {
-    if (n.section) return `<div class="nav-section-label">${n.section}</div>`;
-    if (n.external) return `<a class="nav-item" href="${n.href}" target="_blank" rel="noopener" title="${n.label} — opens the trade terminal">
-      ${icon(n.ico)}<span class="nav-label">${n.label} <span style="opacity:.55">↗</span></span></a>`;
-    return `<a class="nav-item ${n.privacy ? 'privacy' : ''}" data-route="${n.mod}" href="/${n.route}">
-      ${icon(n.ico)}<span class="nav-label">${n.label}</span></a>`;
-  }).join('');
-
   document.getElementById('app').innerHTML = `
     <div class="shell" id="shell">
-      <aside class="sidebar" id="sidebar">
-        <a class="brand" href="/">${logoSvg(30)}<span class="wordmark">Mersennet</span></a>
-        ${nav}
-        <div style="margin-top:auto;padding:12px 8px" class="nav-foot">
-          <a class="nav-item" href="${CONFIG.links.docs}" target="_blank">${icon('ext')}<span class="nav-label">Docs</span></a>
-          <a class="nav-item" href="https://status.mersennet.com" target="_blank">${icon('ext')}<span class="nav-label">Status</span></a>
-          <a class="nav-item" href="https://t.me/Mersennet" target="_blank" rel="noopener">${icon('ext')}<span class="nav-label">Telegram</span></a>
-          <a class="nav-item" href="https://discord.gg/aJSQ63PUes" target="_blank" rel="noopener">${icon('ext')}<span class="nav-label">Discord</span></a>
-        </div>
-      </aside>
+      ${menuHtml()}
       <div class="main">
         <header class="topbar">
           <button class="menu-btn" id="menuBtn" aria-label="Menu">${icon('menu')}</button>
@@ -60,6 +24,7 @@ function buildShell() {
           <button class="btn primary" id="walletBtn" aria-label="Connect wallet to open your address">${icon('wallet', 16)}<span class="hide-sm">Connect</span></button>
         </header>
         <main class="content"><div id="view"></div></main>
+        <footer class="foot"><a href="https://t.me/Mersennet" target="_blank" rel="noopener">Telegram</a><a href="https://discord.gg/aJSQ63PUes" target="_blank" rel="noopener">Discord</a><a href="${CONFIG.links.docs}" target="_blank" rel="noopener">Docs</a></footer>
       </div>
     </div>`;
 }
@@ -75,19 +40,23 @@ function wire() {
   };
   document.getElementById('themeBtn').innerHTML = icon(saved === 'light' ? 'sun' : 'moon', 16);
 
+  wireMenu();
   // sidebar collapse / mobile
+  // A phone opens the whole menu as a drawer; a wider screen folds it to icons.
+  const phone = window.matchMedia('(max-width: 767px)');
+  const sidebar = document.getElementById('sidebar');
+  const fit = () => { sidebar.classList.toggle('drawer', phone.matches); sidebar.classList.remove('shown'); };
+  phone.addEventListener('change', fit);
+  fit();
   document.getElementById('menuBtn').onclick = () => {
-    if (window.innerWidth <= 900) document.getElementById('sidebar').classList.toggle('open');
-    else document.getElementById('shell').classList.toggle('collapsed');
+    if (phone.matches) sidebar.classList.toggle('shown');
+    else { document.getElementById('shell').classList.toggle('collapsed'); sidebar.classList.toggle('rail'); }
   };
   // mobile: close the drawer when a nav link is tapped or the page behind it is
   // touched, so navigation never leaves the sidebar covering the new content
   document.addEventListener('click', (e) => {
-    if (window.innerWidth > 900) return;
-    const sb = document.getElementById('sidebar');
-    if (!sb || !sb.classList.contains('open')) return;
-    if (e.target.closest('#menuBtn')) return;
-    if (e.target.closest('.nav-item') || !e.target.closest('#sidebar')) sb.classList.remove('open');
+    if (!sidebar.classList.contains('shown') || e.target.closest('#menuBtn')) return;
+    if (e.target.closest('.sm-item') || !e.target.closest('#sidebar')) sidebar.classList.remove('shown');
   });
 
   // search
@@ -138,7 +107,7 @@ function wire() {
   if (savedAccount) showAccount(savedAccount);
   walletBtn.onclick = async () => {
     if (window.__account) { navigate(`address/${window.__account}`); return; }
-    if (!window.ethereum) { toast('No wallet found — install MetaMask or open in a wallet browser'); return; }
+    if (!window.ethereum) { toast('No wallet found. Install MetaMask or open in a wallet browser'); return; }
     try {
       await window.ethereum.request({ method: 'wallet_addEthereumChain', params: [{
         chainId: CONFIG.chainIdHex, chainName: CONFIG.chainName,
@@ -146,7 +115,7 @@ function wire() {
         rpcUrls: [CONFIG.canonicalRpc], blockExplorerUrls: [location.origin],
       }]});
       const accounts = await window.ethereum.request({ method: 'eth_requestAccounts' });
-      if (accounts && accounts[0]) { showAccount(accounts[0]); toast('Connected — Mersennet is in your wallet'); }
+      if (accounts && accounts[0]) { showAccount(accounts[0]); toast('Connected: Mersennet is in your wallet'); }
       else toast('Mersennet added to wallet');
     } catch (e) { toast('Cancelled'); }
   };

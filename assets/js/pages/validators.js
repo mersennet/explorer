@@ -31,7 +31,7 @@ export default async function validators() {
       <span>Consensus is <strong>leader-gated BFT PoS</strong> (one leader per height, every validator re-executes and signs, final at 2/3 of stake): validators stake MRSN to propose and vote, and anyone can
       <a href="https://trade.mersennet.com/staking" target="_blank" style="color:var(--teal)"><strong>delegate MRSN</strong></a> to a validator to share block rewards (minus commission).
       The set is <strong>open</strong>: any node registers with 1,000 MRSN self-stake and joins at the next hourly epoch.
-      Signing two blocks at one height is <strong>slashed</strong>; downtime is not — a validator that misses its slots is <strong>benched</strong> for the epoch and <strong>jailed</strong> for the next, keeping its stake.</span>
+      Signing two blocks at one height is <strong>slashed</strong>; downtime is not: a validator that misses its slots is <strong>benched</strong> for the epoch and <strong>jailed</strong> for the next, keeping its stake.</span>
     </div>
 
     <div class="card" id="stripCard" style="margin-top:14px">
@@ -80,8 +80,8 @@ export default async function validators() {
   // mersennet_validators unavailable (older node / privacy gate) → honest empty state
   if (!Array.isArray(vals)) {
     const k = document.getElementById('vkpis');
-    if (k) k.innerHTML = stat('coins', 'Total staked', '—') + stat('validators', 'Validators', '—')
-      + stat('pulse', 'Est. staking APR', '—') + stat('clock', 'Block time', '—');
+    if (k) k.innerHTML = stat('coins', 'Total staked', '-') + stat('validators', 'Validators', '-')
+      + stat('pulse', 'Est. staking APR', '-') + stat('clock', 'Block time', '-');
     const b = document.getElementById('vbody');
     if (b) b.innerHTML = `<tr><td colspan="6">${emptyState('Validator set unavailable', 'The node did not return mersennet_validators. Try again shortly.', 'validators')}</td></tr>`;
     const c = document.getElementById('vcount'); if (c) { c.textContent = 'n/a'; c.className = 'badge neutral'; }
@@ -156,7 +156,7 @@ export default async function validators() {
         : fmtMrsn(totalStakeWei, 0) + ' MRSN, all self-stake')
     + stat('validators', 'Validators', fmtNum(count) + (vset && vset.params ? `<span style="color:var(--text-3);font-size:.6em"> / ${vset.params.maxValidators}</span>` : ''),
       (vset && Array.isArray(vset.validators) ? `${fmtNum(vset.validators.length)} registered · ` : '') + 'BFT quorum: ⅔+ by stake')
-    + stat('pulse', 'Testnet emission / stake', aprPct == null ? '—' : aprPct.toFixed(0) + '%', '~' + compact(Number(annualEmissionWei / WEI)) + ' MRSN/yr over ' + compact(Number(totalStakeWei / WEI)) + ' MRSN staked · not a mainnet yield')
+    + stat('pulse', 'Testnet emission / stake', aprPct == null ? '-' : aprPct.toFixed(0) + '%', '~' + compact(Number(annualEmissionWei / WEI)) + ' MRSN/yr over ' + compact(Number(totalStakeWei / WEI)) + ' MRSN staked · not a mainnet yield')
     + stat('clock', 'Block time', measuredBt != null ? measuredBt.toFixed(2) + 's' : '~' + CONFIG.blockTimeSecs + 's', measuredBt != null ? `measured over ${fmtNum(sampled)} blocks` : 'target cadence');
 
   const c = document.getElementById('vcount');
@@ -254,7 +254,7 @@ export default async function validators() {
 
 // Delegated stake + commission for one validator (— on nodes without staking RPC)
 function delegatedCell(s) {
-  if (!s) return `<span style="color:var(--text-3)">—</span>`;
+  if (!s) return `<span style="color:var(--text-3)">-</span>`;
   const amt = s.delegated > 0n ? fmtMrsn(s.delegated, 0) : '0';
   return `<span class="mono">${amt}</span>
     <div style="color:var(--text-3);font-size:var(--fs-xs);margin-top:3px">${(s.commissionBps / 100).toFixed(1)}% commission</div>`;
@@ -329,7 +329,7 @@ async function renderOpenSet(v) {
       // registered this epoch) waits for the boundary — shown dimmed.
       const rankCell = active
         ? `<span class="badge ${i === 0 ? 'accent' : 'neutral'}">#${i + 1}</span>`
-        : `<span class="badge neutral" style="opacity:.55" title="Not in the active set this epoch">${i < p.maxValidators ? '#' + (i + 1) : '—'}</span>`;
+        : `<span class="badge neutral" style="opacity:.55" title="Not in the active set this epoch">${i < p.maxValidators ? '#' + (i + 1) : '-'}</span>`;
       return `<tr${active ? '' : ' style="opacity:.55"'}>
       <td>${rankCell}</td>
       <td><a class="mono" href="#/address/${esc(r.identity)}">${esc(r.identity.slice(0, 10))}…${esc(r.identity.slice(-4))}</a>${r.genesis ? ' <span class="badge neutral">genesis</span>' : ''}</td>
@@ -373,5 +373,5 @@ const stat = (ic, label, val, meta = '') => `<div class="stat">
 // (the emission tile's note runs to two lines).
 function kpiSkeleton(n) {
   return Array.from({ length: n }, (_, i) =>
-    stat('pulse', '&nbsp;', '<span style="opacity:.35">—</span>', i === 2 ? '&nbsp;<br>&nbsp;' : '&nbsp;')).join('');
+    stat('pulse', '&nbsp;', '<span style="opacity:.35">-</span>', i === 2 ? '&nbsp;<br>&nbsp;' : '&nbsp;')).join('');
 }

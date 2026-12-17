@@ -1,6 +1,6 @@
 // JSON-RPC client. Handles batching, the privacy-gate error (-32605) and
 // method-not-found (-32601) gracefully so pages can degrade instead of crash.
-import { CONFIG } from './config.js';
+import { CONFIG, MARKETS } from './config.js';
 
 let _id = 1;
 
@@ -10,7 +10,23 @@ export class RpcError extends Error {
   get notFound() { return this.code === -32601; }
 }
 
-export async function rpc(method, params = [], { timeout = 12000 } = {}) {
+// The public node allows 100 requests a second per IP and answers more with 429 (seen by the
+// browser as a failed fetch). Pages that fan out (validators, blocks) then lost data: a refused
+// or failed call is retried twice after a short, jittered pause. JSON-RPC errors are not retried,
+// except "rate limit exceeded" (-32005).
+export async function rpc(method, params = [], { timeout = 12000, retries = 2 } = {}) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await rpcOnce(method, params, timeout);
+    } catch (e) {
+      const retryable = e instanceof RpcError ? e.code === -32005 : e?.name !== 'AbortError';
+      if (!retryable || attempt >= retries) throw e;
+      await new Promise((r) => setTimeout(r, 400 * (attempt + 1) + Math.random() * 400));
+    }
+  }
+}
+
+async function rpcOnce(method, params, timeout) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), timeout);
   try {
@@ -20,6 +36,7 @@ export async function rpc(method, params = [], { timeout = 12000 } = {}) {
       body: JSON.stringify({ jsonrpc: '2.0', id: _id++, method, params }),
       signal: ctrl.signal,
     });
+    if (res.status === 429) throw new RpcError(-32005, 'rate limit exceeded');
     const json = await res.json();
     if (json.error) throw new RpcError(json.error.code, json.error.message || 'rpc error', json.error.data);
     return json.result;
@@ -96,6 +113,7 @@ export const getStakingUnbonding = (delegator) => rpcSafe('mersennet_staking_get
 // precompile). Falls back to the static config list on older nodes.
 // Cached for the session; call getMarkets(true) to force a refetch.
 let _markets = null;
+const LISTED = new Set(MARKETS.map((m) => m.id));
 export async function getMarkets(force = false) {
   if (_markets && !force) return _markets;
   const live = await rpcSafe('mersennet_orders_getMarkets');
@@ -111,14 +129,13 @@ export async function getMarkets(force = false) {
         // on-chain price = human × priceScale (1 = integer prices)
         priceScale: (() => { try { return Math.max(1, Number(BigInt(m.priceScale ?? 1))); } catch { return 1; } })(),
         status: m.status || 'active',
-        // Listings from automated end-to-end runs (E2E<n>) are real markets
-        // but not products: kept addressable by id, left out of tab lists
-        // and counts (same rule as the trade API's HIDDEN_MARKET_PATTERN).
-        hidden: /^E2E\d*$/i.test(raw.split('/')[0]),
+        // Anyone can create a market on the chain, under any name. Those are real markets
+        // but not ours: kept addressable by id, left out of tab lists and counts (same
+        // rule as the trade API's LISTED_MARKET_IDS).
+        hidden: !LISTED.has(Number(m.id)),
       };
     });
   } else {
-    const { MARKETS } = await import('./config.js');
     _markets = MARKETS.map((m) => ({ ...m, status: 'active' }));
   }
   return _markets;

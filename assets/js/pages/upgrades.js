@@ -8,12 +8,12 @@ import { fmtNum, fmtUtcShort, fmtEta, traderNote, esc } from '../format.js';
 
 const API = 'https://trade.mersennet.com/api/v1/protocol/upgrades';
 
-const utc = (iso, secs = false) => iso ? fmtUtcShort(iso, secs) + ' UTC' : '—';
-const utcTime = (iso) => iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'UTC' }) + ' UTC' : '—';
+const utc = (iso, secs = false) => iso ? fmtUtcShort(iso, secs) + ' UTC' : '-';
+const utcTime = (iso) => iso ? new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'UTC' }) + ' UTC' : '-';
 
 /** +2 min 14 s / −40 s / on time. */
 export function fmtDelta(sec) {
-  if (sec == null || !Number.isFinite(sec)) return '—';
+  if (sec == null || !Number.isFinite(sec)) return '-';
   const a = Math.abs(sec);
   if (a < 5) return 'on time';
   const sign = sec > 0 ? '+' : '−';
@@ -59,8 +59,8 @@ function upcomingCard(d) {
     ${groups.map((g) => `<tr>
       <td><span class="mono" style="color:var(--text)">${fmtNum(g.height)}</span><div style="color:var(--text-3);font-size:var(--fs-xs)">${fmtNum(g.blocksLeft)} blocks to go</div></td>
       <td><span class="badge warn">${fmtEta(g.etaSec)} · ${utc(g.etaAt)}</span>
-        ${g.announcedAt ? `<div style="color:var(--text-3);font-size:var(--fs-xs);margin-top:4px">announced as ${utc(g.announcedAt)} — the live estimate ${fmtDelta(Math.round((new Date(g.etaAt) - new Date(g.announcedAt)) / 1000)) === 'on time' ? 'agrees' : `has moved ${fmtDelta(Math.round((new Date(g.etaAt) - new Date(g.announcedAt)) / 1000))}`}</div>` : ''}</td>
-      <td>${g.items.map((s) => `<div><b style="color:var(--text)">${esc(s.label)}</b>${s.detail ? ` <span style="color:var(--text-3)">— ${esc(s.detail)}</span>` : ''}</div>`).join('')}</td>
+        ${g.announcedAt ? `<div style="color:var(--text-3);font-size:var(--fs-xs);margin-top:4px">announced as ${utc(g.announcedAt)} (the live estimate ${fmtDelta(Math.round((new Date(g.etaAt) - new Date(g.announcedAt)) / 1000)) === 'on time' ? 'agrees' : `has moved ${fmtDelta(Math.round((new Date(g.etaAt) - new Date(g.announcedAt)) / 1000))}`})</div>` : ''}</td>
+      <td>${g.items.map((s) => `<div><b style="color:var(--text)">${esc(s.label)}</b>${s.detail ? `<span style="color:var(--text-3)">: ${esc(s.detail)}</span>` : ''}</div>`).join('')}</td>
     </tr>`).join('')}
     </tbody></table></div>
     ${upcomingNote(groups.flatMap((g) => g.items.map((s) => s.key)))}
@@ -87,13 +87,13 @@ function completedRows(list, q) {
     ].filter(Boolean).join('<br>');
     const deltaCell = est
       ? `<span class="badge ${deltaClass(est.deltaSec)}">${fmtDelta(est.deltaSec)}</span>${sub ? `<div style="color:var(--text-3);font-size:var(--fs-xs);margin-top:4px">${sub}</div>` : ''}`
-      : '<span class="badge neutral">—</span>';
+      : '<span class="badge neutral">-</span>';
     return `<tr>
       <td><a class="hash link" href="/block/${Number(g.height)}">${fmtNum(g.height)}</a><div style="color:var(--text-3);font-size:var(--fs-xs)">${g.items.length} rule${g.items.length > 1 ? 's' : ''}</div></td>
-      <td><span class="mono" style="color:var(--text)">${g.activatedAt ? utc(g.activatedAt, true) : '—'}</span></td>
+      <td><span class="mono" style="color:var(--text)">${g.activatedAt ? utc(g.activatedAt, true) : '-'}</span></td>
       <td>${estCell}</td>
       <td>${deltaCell}</td>
-      <td>${g.items.map((c) => `<div><b style="color:var(--text)">${esc(c.label)}</b>${c.detail ? ` <span style="color:var(--text-3)">— ${esc(c.detail)}</span>` : ''}</div>`).join('')}</td>
+      <td>${g.items.map((c) => `<div><b style="color:var(--text)">${esc(c.label)}</b>${c.detail ? `<span style="color:var(--text-3)">: ${esc(c.detail)}</span>` : ''}</div>`).join('')}</td>
     </tr>`;
   }).join('');
 }
@@ -123,7 +123,7 @@ export default async function upgrades() {
         <span class="searchbar" style="max-width:320px"><input id="upgSearch" type="search" aria-label="Search completed upgrades" placeholder="Search by name, block or date…" autocomplete="off" style="height:30px;padding-left:12px;font-size:12px"/></span></div>
       <div style="overflow-x:auto"><table class="tbl"><thead><tr><th>Block</th><th>Activated (UTC)</th><th>Estimated</th><th>Actual − estimate</th><th>What changed</th></tr></thead>
       <tbody id="upgDone"></tbody></table></div>
-      <div style="padding:10px 16px;color:var(--text-3);font-size:var(--fs-xs)">“Activated” is the timestamp of the block at the upgrade height. “Estimated” is the time that was on record for it — the announced one where we published a date, otherwise the earliest live estimate — and “Actual − estimate” is the difference; the lines beneath show how the live estimate did about a day out and just before activation.</div>
+      <div style="padding:10px 16px;color:var(--text-3);font-size:var(--fs-xs)">“Activated” is the timestamp of the block at the upgrade height. “Estimated” is the time that was on record for it (the announced one where we published a date, otherwise the earliest live estimate), and “Actual − estimate” is the difference; the lines beneath show how the live estimate did about a day out and just before activation.</div>
     </div>`;
   const body = document.getElementById('upgDone');
   const input = document.getElementById('upgSearch');

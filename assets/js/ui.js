@@ -19,6 +19,7 @@ const I = {
   copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
   check: '<path d="m5 12 4 4 10-10"/>',
   ext: '<path d="M14 4h6v6"/><path d="M20 4 10 14"/><path d="M19 13v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h6"/>',
+  chevron: '<path d="m9 6 6 6-6 6"/>',
   menu: '<path d="M3 6h18M3 12h18M3 18h18"/>',
   clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   shield: '<path d="M12 2 4 6v6c0 5 3.5 8 8 10 4.5-2 8-5 8-10V6l-8-4Z"/>',
@@ -75,11 +76,11 @@ export const UPGRADE_CMD = 'curl -fsSL https://mersennet.com/downloads/install.s
  * `latest` is the release the node should be on.
  */
 export function buildMarker(build, latest, outdated) {
-  if (!build) return '<span style="color:var(--text-3)">—</span>';
+  if (!build) return '<span style="color:var(--text-3)">-</span>';
   if (!outdated) return `<span class="mono" style="color:var(--text-3)" title="Current release">${esc(build)}</span>`;
   const to = latest ? ` → ${esc(latest)}` : '';
   return `<span class="upgrade-wrap"><span class="mono" style="color:var(--text-3)">${esc(build)}</span> `
-    + `<button type="button" class="badge warn upgrade-badge" data-upgrade title="Behind the current release${latest ? ' ' + esc(latest) : ''} — click for the command">Upgrade${to}</button>`
+    + `<button type="button" class="badge warn upgrade-badge" data-upgrade title="Behind the current release${latest ? ' ' + esc(latest) : ''}. Click for the command">Upgrade${to}</button>`
     + `<span class="upgrade-cmd" hidden><code>${esc(UPGRADE_CMD)}</code>${copyBtn(UPGRADE_CMD)}`
     + `<span class="hint">Run on the node as root. Keeps keys, state and operator; ~1 min. <a href="https://docs.mersennet.com/validators/run-a-node/#step-4--maintenance" target="_blank" rel="noopener">Guide →</a></span></span></span>`;
 }

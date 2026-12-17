@@ -4,6 +4,7 @@ import { CONFIG } from '../config.js';
 import { rpc, rpcBatch, getBlockNumber, getGasPrice, getValidators, getShieldedRoot, getLatestStateProof } from '../rpc.js';
 import { api } from '../api.js';
 import { ws } from '../ws.js';
+import { amountCell, loadAmounts } from '../amount.js';
 import { render, icon, logoSvg, hashLink, addrLink, sparkline, skeletonRows, emptyState } from '../ui.js';
 import { fmtNum, fmtMrsn, compact, hexToNum, hexToBig, timeAgo, fmtMrsn as mrsn, gasPct, shortHash } from '../format.js';
 import { KNOWN_METHODS, KNOWN_CONTRACTS } from '../config.js';
@@ -66,7 +67,7 @@ export default async function home() {
     document.getElementById('kpis').innerHTML = `
       ${stat('blocks', 'Latest block', '#' + fmtNum(latest), timeAgo(blocks[0]?.timestamp), sparkline(tpsSeries.map(x=>x+0.2)))}
       ${stat('pulse', 'Throughput', tps.toFixed(2) + ' tps', RECENT + '-block avg')}
-      ${stat('gas', 'Network fee', fee != null ? `${+fee.toPrecision(2)} MRSN` : '—', fee != null ? `${mrsnUsd ? `≈ $${(fee * mrsnUsd).toFixed(4)} · ` : ''}a transfer · base fee ${fmtGwei(hexToNum(gas))}` : 'EIP-1559')}
+      ${stat('gas', 'Network fee', fee != null ? `${+fee.toPrecision(2)} MRSN` : '-', fee != null ? `a transfer · base fee ${fmtGwei(hexToNum(gas))}` : 'EIP-1559')}
       ${stat('validators', 'Validators', fmtNum((vals || []).length), compact(Number(totalStake / (10n ** 18n))) + ' MRSN staked')}
       ${stat('coins', 'Supply cap', '618.97M', '2⁸⁹−1 · Mersenne prime')}
       ${stat('clock', 'Block time', '~' + CONFIG.blockTimeSecs + 's', 'leader-gated BFT')}
@@ -87,13 +88,12 @@ export default async function home() {
     const t = document.getElementById('txsBody'); if (!t) return;
     // What each transaction DID matters more than a "0 MRSN" value column:
     // almost every testnet tx is a precompile call (placeOrder, cancelOrder,
-    // depositCollateral…), so decode the method and show the value only when
-    // MRSN actually moved.
+    // depositCollateral…), so decode the method and the amount in the call.
     t.innerHTML = txs.slice(0, 8).map((tx) => `
       <tr><td>${hashLink(tx.hash, 'tx', { lead: 8, tail: 6 })}</td>
       <td style="color:var(--text-2);font-size:var(--fs-xs)">${methodBadge(tx)} ${addrLink(tx.from)} ${icon('arrow',11)} ${tx.to ? addrLink(tx.to) : '<span class="badge neutral">create</span>'}</td>
-      <td class="num">${hexToBig(tx.value || '0x0') > 0n ? fmtMrsn(tx.value) + ' <span style="color:var(--text-3)">MRSN</span>' : '<span style="color:var(--text-3)">—</span>'}</td></tr>`).join('')
-      || `<tr><td colspan="3">${emptyState('No transactions yet', 'CLOB trading happens via native order-book events, not EVM transactions — see a block\u2019s on-chain activity.', 'tx')}</td></tr>`;
+      <td class="num">${amountCell(tx)}</td></tr>`).join('')
+      || `<tr><td colspan="3">${emptyState('No transactions yet', 'CLOB trading happens via native order-book events, not EVM transactions. See a block\u2019s on-chain activity.', 'tx')}</td></tr>`;
   }
 
   function ingestBlock(bl, prepend) {
@@ -129,6 +129,7 @@ export default async function home() {
   const latest = hexToNum(headHex);
   const nums = []; for (let i = 0; i < RECENT && latest - i >= 0; i++) nums.push(latest - i);
   loadMrsnUsd();
+  await loadAmounts();
   const [gas, vals, shielded, proof] = await Promise.all([getGasPrice(), getValidators(), getShieldedRoot(), getLatestStateProof()]);
   const full = await rpcBatch(nums.map((n) => ({ method: 'eth_getBlockByNumber', params: ['0x' + n.toString(16), true] })));
   if (!alive) return;
@@ -141,7 +142,7 @@ export default async function home() {
     if (idxTxs && Array.isArray(idxTxs.transactions)) {
       for (const t of idxTxs.transactions) {
         if (txs.some((x) => x.hash === t.hash)) continue;
-        txs.push({ hash: t.hash, from: t.from_addr, to: t.to_addr, value: t.value, block: Number(t.block_number) });
+        txs.push({ hash: t.hash, from: t.from_addr, to: t.to_addr, value: t.value, input: t.input, block: Number(t.block_number) });
       }
     }
   }

@@ -37,20 +37,20 @@ export default async function clob(params = {}) {
       <h1 style="display:flex;align-items:center;gap:12px">${icon('clob',26)} Order books
         <span class="badge accent">${MARKETS.length} markets</span>
         ${halted ? `<span class="badge warn">${esc(market.status)}</span>` : ''}</h1>
-      <div class="sub">On-chain central-limit order book — matched in the protocol, no AMM. Sizes are protocol integer units; prices are shown in quote units (tick ${SCALE === 1 ? '1' : (1 / SCALE).toFixed(PX_DP)}).
-        Markets are permissionless — anyone can <a href="https://trade.mersennet.com/create-market" target="_blank" style="color:var(--accent)">list one</a> for a 100 MRSN fee.</div>
+      <div class="sub">On-chain central-limit order book: matched in the protocol, no AMM. Sizes are protocol integer units; prices are shown in quote units (tick ${SCALE === 1 ? '1' : (1 / SCALE).toFixed(PX_DP)}).
+        Markets are permissionless: anyone can <a href="https://trade.mersennet.com/create-market" target="_blank" style="color:var(--accent)">list one</a> for a 100 MRSN fee.</div>
     </div>
 
     <div class="tabs" id="mktTabs">${tabsHtml(MARKETS, market)}</div>
 
     <div class="banner teal" style="margin-bottom:14px">${icon('lock',15)}
-      <span>Every resting order is fully funded on-chain — margin is native MRSN (registered tokens count at their weight; test USDC counts 0 from block 2,670,700).</span></div>
+      <span>Every resting order is fully funded on-chain: margin is native MRSN (registered tokens count at their weight; test USDC counts 0 from block 2,670,700).</span></div>
 
     <div class="grid cols-4" id="mktStats" style="margin-bottom:14px">${statSkeleton()}</div>
 
     <div class="card" id="depthCard" style="margin-bottom:14px">
       <div class="card-title">
-        <span>${icon('pulse',16)} Depth &amp; session — <span class="mono" style="color:var(--accent)">${esc(market.symbol)}</span></span>
+        <span>${icon('pulse',16)} Depth &amp; session: <span class="mono" style="color:var(--accent)">${esc(market.symbol)}</span></span>
         <span class="badge neutral" id="depthMeta">cumulative</span>
       </div>
       <div class="sess-row" id="sessRow">${sessSkeleton()}</div>
@@ -60,7 +60,7 @@ export default async function clob(params = {}) {
     <div class="grid cols-2-1">
       <div class="card">
         <div class="card-title">
-          <span>${icon('layers',16)} Depth — <span class="mono" style="color:var(--accent)">${esc(market.symbol)}</span></span>
+          <span>${icon('layers',16)} Depth: <span class="mono" style="color:var(--accent)">${esc(market.symbol)}</span></span>
           <span class="badge neutral" id="bookMeta">loading…</span>
         </div>
         <div id="bookBody">${bookSkeleton()}</div>
@@ -194,14 +194,14 @@ export default async function clob(params = {}) {
     const dm = document.getElementById('depthMeta');
     if (dm) { dm.textContent = 'shielded'; dm.className = 'badge teal'; }
     const svg = document.getElementById('depthSvg');
-    if (svg) svg.innerHTML = `<div class="banner teal" style="margin:0">${icon('shield',15)}<span>Depth is private after the privacy hard fork — the cumulative book lives inside the shielded CLOB.</span></div>`;
+    if (svg) svg.innerHTML = `<div class="banner teal" style="margin:0">${icon('shield',15)}<span>Depth is private after the privacy hard fork: the cumulative book lives inside the shielded CLOB.</span></div>`;
     renderStats(null, null);
     const body = document.getElementById('bookBody');
     if (body) {
       body.innerHTML = `
         <div style="padding:20px 18px">
           <div class="banner teal" style="margin-bottom:0">${icon('shield',16)}
-            <span>The transparent order book is disabled after the privacy hard fork — depth now lives inside the shielded CLOB.
+            <span>The transparent order book is disabled after the privacy hard fork. Depth now lives inside the shielded CLOB.
             View shielded market aggregates on <a class="hash link" style="color:var(--teal)" href="/privacy">the privacy hub →</a></span></div>
           <div style="margin-top:14px">${emptyState('Transparent depth unavailable', 'Order sizes and prices are private post-fork.', 'lock')}</div>
         </div>`;
@@ -215,10 +215,10 @@ export default async function clob(params = {}) {
     const mid = (bestBid != null && bestAsk != null) ? (bestBid + bestAsk) / 2 : null;
     const spreadPct = (spread != null && mid) ? (spread / mid) * 100 : null;
     el.innerHTML = `
-      ${stat('clob', 'Best bid', bestBid != null ? fmtPrice(bestBid) : '—', 'highest buy', 'var(--up)')}
-      ${stat('clob', 'Best ask', bestAsk != null ? fmtPrice(bestAsk) : '—', 'lowest sell', 'var(--down)')}
-      ${stat('bolt', 'Spread', spread != null ? fmtPrice(spread) : '—', spreadPct != null ? spreadPct.toFixed(3) + '%' : 'no two-sided book')}
-      ${stat('pulse', 'Mid price', mid != null ? fmtPrice(mid) : '—', 'best bid/ask midpoint')}`;
+      ${stat('clob', 'Best bid', bestBid != null ? fmtPrice(bestBid) : '-', 'highest buy', 'var(--up)')}
+      ${stat('clob', 'Best ask', bestAsk != null ? fmtPrice(bestAsk) : '-', 'lowest sell', 'var(--down)')}
+      ${stat('bolt', 'Spread', spread != null ? fmtPrice(spread) : '-', spreadPct != null ? spreadPct.toFixed(3) + '%' : 'no two-sided book')}
+      ${stat('pulse', 'Mid price', mid != null ? fmtPrice(mid) : '-', 'best bid/ask midpoint')}`;
   }
 
   async function seedTrades(mkt) {
@@ -254,7 +254,7 @@ export default async function clob(params = {}) {
     const body = document.getElementById('tradesBody');
     if (!body) return;
     if (!trades.length) {
-      body.innerHTML = `<div style="padding:8px">${emptyState('No trades yet', ws.connected ? 'Waiting for the next match — the tape updates live.' : 'New trades will stream in as they match.', 'pulse')}</div>`;
+      body.innerHTML = `<div style="padding:8px">${emptyState('No trades yet', ws.connected ? 'Waiting for the next match. The tape updates live.' : 'New trades will stream in as they match.', 'pulse')}</div>`;
       return;
     }
     body.innerHTML = trades.map(tradeRow).join('');
@@ -411,7 +411,7 @@ function midRow(bestBid, bestAsk) {
   const mid = (bestBid != null && bestAsk != null) ? (bestBid + bestAsk) / 2 : null;
   const spreadPct = (spread != null && mid) ? (spread / mid) * 100 : null;
   return `<div class="depth-mid">
-    <span class="mid">${mid != null ? fmtPrice(mid) : '—'}</span>
+    <span class="mid">${mid != null ? fmtPrice(mid) : '-'}</span>
     <span class="spread">${spread != null ? 'spread ' + fmtPrice(spread) + (spreadPct != null ? ' · ' + spreadPct.toFixed(3) + '%' : '') : 'one-sided'}</span>
   </div>`;
 }

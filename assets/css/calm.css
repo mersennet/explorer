@@ -1,0 +1,48 @@
+/* CALM (10 Dec 2026): the same treatment as trade.mersennet.com. The founder's words for the
+   phosphor look: "I feel I have sand on my eyes". No scanlines, glow or vignette; a neutral
+   dark ground with green kept for actions and rising values; a text face for words and the mono
+   face for numbers, hashes and addresses; nothing under 12 px; labels in normal case; slightly
+   round corners. A layer over tokens.css, base.css and components.css: unlink this file to go
+   back. The light theme keeps its own palette. */
+html:not(.light) {
+  --bg: #0c0e0d; --bg-surface: #121514; --bg-card: #141817; --bg-card-2: #181c1a; --bg-elev: #202523; --bg-hover: #252b28;
+  --border: #262b29; --border-soft: #1c211f;
+  --accent: #2fcf73; --accent-bright: #b9f3cf; --accent-dim: #2fcf73; --accent-block: #173824;
+  --text: #e9ecea; --text-2: #b4bbb7; --text-3: #8e9792;
+  --up: #2fcf73; --down: #f0564a;
+  --grad-hero: none; --shadow-glow: 0 0 0 1px #262b29; --shadow-glow-teal: 0 0 0 1px #262b29;
+}
+:root {
+  --font-ui: 'Schibsted Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --fs-xs: 12px; --fs-sm: 12.5px; --fs-base: 14px; --fs-md: 15px;
+  --radius-xs: 2px; --radius: 5px; --radius-lg: 8px; --radius-xl: 10px; --radius-pill: 6px;
+}
+body::after { display: none !important; }
+/* Words are words: no spaced capitals, no glow (rules in the sheets above and inline styles alike). */
+* { text-transform: none !important; letter-spacing: normal !important; text-shadow: none !important; }
+.brand .wordmark { text-transform: uppercase !important; letter-spacing: .04em !important; font-family: var(--font-display); }
+/* Numbers, hashes and addresses keep the mono face, aligned in columns. */
+.mono, code, pre, td, .stat .value, .hash, .addr, input { font-family: var(--font-mono) !important; font-variant-numeric: tabular-nums; }
+
+/* The menu: siteMenu.css (shared with the terminal). These are the explorer's colours for it and the room it gets. */
+:root { --sidebar-w: 180px; --sidebar-w-collapsed: 52px; --header-h: 48px;
+  --sm-ground: var(--bg-surface); --sm-line: var(--border); --sm-text: var(--text-2); --sm-dim: var(--text-3); --sm-strong: var(--text);
+  --sm-hover: var(--bg-hover); --sm-block: var(--accent-block); --sm-on: var(--accent-bright); }
+.shell > .main { margin-left: var(--sidebar-w); min-height: 100vh; }
+.shell.collapsed > .main { margin-left: var(--sidebar-w-collapsed); }
+@media (max-width: 1279px) { .shell > .main { margin-left: var(--sidebar-w-collapsed); } }
+@media (min-width: 768px) and (max-width: 1279px) { #menuBtn { display: none; } }
+@media (max-width: 767px) {
+  .shell > .main, .shell.collapsed > .main { margin-left: 0; }
+  .sm.drawer { left: -260px; transition: left .2s; }
+  .sm.drawer.shown { left: 0; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, .55); }
+}
+.sm-brand span { letter-spacing: .08em !important; }
+.topbar { background: var(--bg-surface); border-bottom-color: var(--border); backdrop-filter: none; }
+.topbar .searchbar input { height: 34px; }
+.foot { display: flex; gap: 18px; justify-content: center; padding: 16px; border-top: 1px solid var(--border-soft); font-size: 12.5px; color: var(--text-3); }
+.foot a:hover { color: var(--text); }
+.sorts { display: inline-flex; gap: 6px; }
+/* Section titles: plain, as in the terminal (they were a green band). */
+.card-title, html.light .card-title { background: transparent; color: var(--text-2); font-size: 12.5px; font-weight: 600; padding: 9px 12px; border-bottom: 1px solid var(--border-soft); }
+.card-title > span { display: inline-flex; align-items: center; gap: 7px; }

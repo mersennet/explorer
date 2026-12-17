@@ -52,7 +52,7 @@ export default async function search(params) {
       if (dest) { navigate(dest); return () => { alive = false; }; }
     }
   } else {
-    note.innerHTML = `<div class="banner warn" style="margin-bottom:14px">${icon('bolt', 15)} Indexer offline — text search is limited; resolving against the node directly.</div>`;
+    note.innerHTML = `<div class="banner warn" style="margin-bottom:14px">${icon('bolt', 15)} Indexer offline: text search is limited; resolving against the node directly.</div>`;
   }
 
   // 2) RPC fallback — probe the query shape against the chain.
