@@ -377,6 +377,16 @@ async function topAddresses(sort, limit, offset = 0) {
         FROM address_stats a ORDER BY ${order}, a.addr LIMIT $1 OFFSET $2`, [limit, offset])).rows;
 }
 
+// Transactions of one address: counted for an ordinary one, the kept count for a busy one
+// (the order book's 36 M took 12 s). The kept count lags up to five minutes and has a
+// transaction from an address to itself twice.
+const COUNT_EXACTLY_BELOW = 20000;
+async function addressTxTotal(addr) {
+    const kept = (await pool.query('SELECT tx_count::float8 AS n FROM address_stats WHERE addr = $1', [addr])).rows[0];
+    if (kept && kept.n >= COUNT_EXACTLY_BELOW) return kept.n;
+    return (await pool.query('SELECT count(*)::int AS n FROM transactions WHERE from_addr = $1 OR to_addr = $1', [addr])).rows[0].n;
+}
+
 let refreshingStats = false;
 async function refreshAddressStats() {
     if (refreshingStats) return;
@@ -925,12 +935,9 @@ const server = http.createServer(async (req, res) => {
                      ORDER BY block_number DESC, tx_index DESC LIMIT $2 OFFSET $3`,
                     [addr, limit, offset]
                 ),
-                pool.query(
-                    'SELECT count(*)::int as c FROM transactions WHERE from_addr = $1 OR to_addr = $1',
-                    [addr]
-                ),
+                addressTxTotal(addr),
             ]);
-            return sendJSON(res, 200, { total: total.rows[0].c, page, limit, txs: data.rows });
+            return sendJSON(res, 200, { total, page, limit, txs: data.rows });
         }
 
         // ── Address token transfers ───────────────────
