@@ -36,7 +36,7 @@ html.light .card-title .accent { color: var(--accent); }
 .stat .value { font-size: var(--fs-2xl); font-weight: 800; font-family: var(--font-mono); margin-top: 8px; letter-spacing: -.02em;
   text-shadow: 0 0 10px rgba(43, 217, 106, 0.18); }
 html.light .stat .value { text-shadow: none; }
-.stat .value.sm { font-size: var(--fs-lg); }
+.stat .value.small { font-size: var(--fs-lg); }
 .stat .meta { font-size: var(--fs-xs); color: var(--text-2); margin-top: 5px; }
 .stat .ico-bg { position: absolute; right: 14px; top: 14px; opacity: .35; color: var(--accent); }
 .stat.teal .ico-bg, .stat.teal .value { color: var(--teal); }

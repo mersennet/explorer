@@ -518,7 +518,7 @@ function tokenAmount(amount, meta) {
 
 // --- small view helpers ---
 const stat = (ic, label, val, meta) =>
-  `<div class="stat"><div class="label">${icon(ic, 13)} ${label}</div><div class="value sm">${val}</div><div class="meta">${meta || ''}</div></div>`;
+  `<div class="stat"><div class="label">${icon(ic, 13)} ${label}</div><div class="value small">${val}</div><div class="meta">${meta || ''}</div></div>`;
 const statSk = () =>
   `<div class="stat"><div class="sk line short"></div><div class="sk line" style="height:22px;margin-top:10px"></div></div>`;
 

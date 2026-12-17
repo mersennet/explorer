@@ -363,7 +363,7 @@ async function buildActivity() {
 }
 
 const actStat = (ic, label, val, meta) =>
-  `<div class="stat"><div class="label">${icon(ic, 13)} ${esc(label)}</div><div class="value sm">${val}</div><div class="meta">${esc(meta || '')}</div></div>`;
+  `<div class="stat"><div class="label">${icon(ic, 13)} ${esc(label)}</div><div class="value small">${val}</div><div class="meta">${esc(meta || '')}</div></div>`;
 function actSkeleton() {
   let s = ''; for (let i = 0; i < 5; i++) s += `<div class="stat"><div class="sk line short"></div><div class="sk line" style="height:20px;margin-top:8px"></div></div>`;
   return s;
