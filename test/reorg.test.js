@@ -14,6 +14,7 @@ const hex = (n) => '0x' + n.toString(16);
 
 // The fake node: one chain of blocks, replaceable from any height.
 let chain = [];
+let refuse = null; // { method, block }: the node does not answer these
 function block(n, branch, parentHash, txHashes) {
     const hash = h(`block ${n} ${branch}`);
     return {
@@ -39,6 +40,7 @@ const server = http.createServer((req, res) => {
     req.on('data', (c) => (body += c));
     req.on('end', () => {
         const { id, method, params } = JSON.parse(body);
+        if (refuse && method === refuse.method && (!refuse.block || parseInt(params[0], 16) === refuse.block)) { res.statusCode = 500; return res.end(); }
         let result = null;
         if (method === 'eth_blockNumber') result = hex(chain.length - 1);
         else if (method === 'eth_getBlockByNumber') {
@@ -114,4 +116,30 @@ test('a branch switch on the node is undone in the index', async (t) => {
     const before = (await q('SELECT count(*)::int AS c FROM blocks'))[0].c;
     await ix.indexChain();
     assert.strictEqual((await q('SELECT count(*)::int AS c FROM blocks'))[0].c, before);
+
+    // A block, a receipt or the logs that do not load: nothing of the batch is stored, and
+    // the next cycle reads it whole.
+    const tip = async () => Number(await ix.getState('last_indexed_block'));
+    build(36, 40, 'C', (n) => [h(`tx C ${n}`)]);
+    for (const what of [{ method: 'eth_getBlockByNumber', block: 38 }, { method: 'eth_getTransactionReceipt' }, { method: 'eth_getLogs' }]) {
+        refuse = what;
+        await ix.indexChain();
+        assert.strictEqual(await tip(), 35, what.method);
+    }
+    refuse = null;
+    await ix.indexChain();
+    assert.strictEqual(await tip(), 40);
+    assert.strictEqual((await q('SELECT count(*)::int AS c FROM transactions WHERE block_number > 35 AND status = 1'))[0].c, 5);
+
+    // Holes from before: filled from the node, and counted once.
+    await ix.refreshAddressStats();
+    const counted = (await stats())[22][0];
+    await q('DELETE FROM transactions WHERE block_number IN (10, 11, 20)');
+    await q('DELETE FROM blocks WHERE number IN (10, 11, 20)');
+    await q("UPDATE address_stats SET tx_count = tx_count - 3 WHERE tx_count > 0");
+    assert.strictEqual(await ix.fillGaps(), 3);
+    assert.strictEqual(await ix.fillGaps(), 0);
+    await ix.refreshAddressStats();
+    assert.strictEqual((await stats())[22][0], counted);
+    assert.strictEqual((await q('SELECT count(*)::int AS c FROM blocks'))[0].c, 41);
 });

@@ -54,7 +54,7 @@ async function rpcParallel(calls, concurrency = CONCURRENCY) {
         const chunkResults = await Promise.all(
             chunk.map(([method, params]) => rpc(method, params).catch(err => {
                 console.error(`[rpc] ${method} failed:`, err.message);
-                return null;
+                return undefined; // not answered; null is an answer ("no such block")
             }))
         );
         for (let j = 0; j < chunkResults.length; j++) results[i + j] = chunkResults[j];
@@ -360,7 +360,7 @@ async function readBalances() {
     for (let i = 0; i < addrs.length; i += 500) {
         const part = addrs.slice(i, i + 500);
         const hex = await rpcParallel(part.map((a) => ['eth_getBalance', [a, 'latest']]));
-        const ok = part.map((a, j) => [a, hex[j]]).filter(([, v]) => v !== null); // a failed read keeps the last value
+        const ok = part.map((a, j) => [a, hex[j]]).filter(([, v]) => v != null); // a failed read keeps the last value
         if (!ok.length) continue;
         await pool.query(`UPDATE address_stats a SET balance = v.balance FROM
                 (SELECT unnest($1::text[]) AS addr, unnest($2::numeric[]) AS balance) v
@@ -389,6 +389,66 @@ async function refreshAddressStats() {
     } finally {
         refreshingStats = false;
     }
+}
+
+// ─── One range of blocks ─────────────────────────────────────────────────────
+// Blocks with their transactions, receipts and token transfers. Throws when the node
+// did not answer for any part of it; a block the node says it does not have (pruned,
+// or block 0) is left out.
+async function fetchRange(start, end) {
+    const calls = [];
+    for (let b = start; b <= end; b++) calls.push(['eth_getBlockByNumber', ['0x' + b.toString(16), true]]);
+    const answers = await rpcParallel(calls);
+    const failed = answers.filter((b) => b === undefined).length;
+    if (failed) throw new Error(`${failed} of ${calls.length} blocks did not load`);
+    const blocks = answers.filter(Boolean);
+    const txs = blocks.flatMap(extractTxs);
+    const receipts = txs.length ? await rpcParallel(txs.map((tx) => ['eth_getTransactionReceipt', [tx.hash]])) : [];
+    if (receipts.some((r) => r === undefined)) throw new Error('receipts did not load');
+    receipts.forEach((r, i) => { if (r && r.contractAddress) txs[i]._contractAddress = r.contractAddress.toLowerCase(); });
+    const logs = await rpc('eth_getLogs', [{ fromBlock: '0x' + start.toString(16), toBlock: '0x' + end.toString(16), topics: [TRANSFER_TOPIC] }]);
+    return { blocks, txs, receipts, transfers: extractTokenTransfers(logs) };
+}
+
+async function storeRange(client, { blocks, txs, receipts, transfers }) {
+    if (blocks.length) await insertBlocksWithClient(client, blocks);
+    if (txs.length) await insertTxsWithClient(client, txs);
+    if (receipts.some(Boolean)) await updateReceiptsWithClient(client, receipts);
+    if (transfers.length) await insertTokenTransfersWithClient(client, transfers);
+}
+
+// Blocks missing inside the index (from before fetchRange insisted on complete answers):
+// read and stored one by one, when they fit between their neighbours by hash.
+async function fillGaps(limit = 1000) {
+    const gaps = await pool.query(`SELECT number + 1 AS lo, nx - 1 AS hi FROM
+        (SELECT number, lead(number) OVER (ORDER BY number) AS nx FROM blocks) b WHERE nx - number > 1 ORDER BY 1`);
+    const missing = gaps.rows.flatMap((g) => Array.from({ length: Number(g.hi) - Number(g.lo) + 1 }, (_, i) => Number(g.lo) + i)).slice(0, limit);
+    let filled = 0;
+    for (const n of missing) {
+        const range = await fetchRange(n, n);
+        const block = range.blocks[0];
+        if (!block || block.parentHash !== await storedHash(n - 1)) continue;
+        const client = await pool.connect();
+        try {
+            await client.query('BEGIN');
+            const cursor = await lockStatsCursor(client);
+            await storeRange(client, range);
+            if (n <= cursor) {
+                await client.query(`INSERT INTO address_stats (addr, tx_count) ${COUNT_SQL}
+                    ON CONFLICT (addr) DO UPDATE SET tx_count = address_stats.tx_count + EXCLUDED.tx_count`, [n, n]);
+            }
+            await client.query('COMMIT');
+            noteInserted(range.txs.length, 1, range.transfers.length);
+            filled++;
+        } catch (e) {
+            await client.query('ROLLBACK').catch(() => {});
+            throw e;
+        } finally {
+            client.release();
+        }
+    }
+    if (missing.length) console.log(`[indexer] ${missing.length} blocks were missing inside the index, ${filled} filled`);
+    return filled;
 }
 
 // ─── Main indexer loop ───────────────────────────────────────────────────────
@@ -422,38 +482,14 @@ async function indexChain() {
             const end = Math.min(start + BATCH_SIZE - 1, latest);
             const count = end - start + 1;
 
-            // Fetch blocks with full transaction objects
-            const blockCalls = [];
-            for (let b = start; b <= end; b++) {
-                blockCalls.push(['eth_getBlockByNumber', ['0x' + b.toString(16), true]]);
+            // Whatever did not load is asked for again next cycle: storing the rest used
+            // to leave holes nobody came back for (44 blocks by Dec 2026, see fillGaps).
+            let range;
+            try { range = await fetchRange(start, end); } catch (e) {
+                console.warn(`[indexer] blocks ${start}-${end} not complete (${e.message}); trying again next cycle`);
+                break;
             }
-            const blocks = await rpcParallel(blockCalls);
-            const validBlocks = blocks.filter(Boolean);
-
-            // Extract transactions
-            const allTxs = [];
-            for (const block of validBlocks) {
-                allTxs.push(...extractTxs(block));
-            }
-
-            // Fetch receipts for all transactions (gas_used, status, contract creation)
-            const receiptCalls = allTxs.map(tx => ['eth_getTransactionReceipt', [tx.hash]]);
-            const receipts = receiptCalls.length ? await rpcParallel(receiptCalls) : [];
-
-            // Attach contract_address from receipt to tx
-            for (let i = 0; i < allTxs.length; i++) {
-                if (receipts[i] && receipts[i].contractAddress) {
-                    allTxs[i]._contractAddress = receipts[i].contractAddress.toLowerCase();
-                }
-            }
-
-            // Fetch logs for token transfers
-            const logResult = await rpc('eth_getLogs', [{
-                fromBlock: '0x' + start.toString(16),
-                toBlock: '0x' + end.toString(16),
-                topics: [TRANSFER_TOPIC]
-            }]).catch(() => []);
-            const tokenTransfers = extractTokenTransfers(logResult);
+            const { blocks: validBlocks, txs: allTxs, receipts, transfers: tokenTransfers } = range;
 
             // Skip batch if all block fetches failed
             if (validBlocks.length === 0 && count > 0) {
@@ -483,10 +519,7 @@ async function indexChain() {
             try {
                 await client.query('BEGIN');
 
-                if (validBlocks.length) await insertBlocksWithClient(client, validBlocks);
-                if (allTxs.length) await insertTxsWithClient(client, allTxs);
-                if (receipts.some(Boolean)) await updateReceiptsWithClient(client, receipts);
-                if (tokenTransfers.length) await insertTokenTransfersWithClient(client, tokenTransfers);
+                await storeRange(client, range);
 
                 await client.query(
                     `INSERT INTO indexer_state (key, value, updated_at) VALUES ('last_indexed_block', $1, NOW())
@@ -635,10 +668,7 @@ async function refreshTotals() {
     const [tx, bl, addr, tt] = await Promise.all([
         pool.query('SELECT count(*)::int as c FROM transactions'),
         pool.query('SELECT count(*)::int as c FROM blocks'),
-        pool.query(`SELECT count(DISTINCT addr)::int as c FROM (
-            SELECT from_addr as addr FROM transactions
-            UNION SELECT to_addr as addr FROM transactions WHERE to_addr IS NOT NULL
-        ) u`),
+        pool.query('SELECT count(*)::int as c FROM address_stats'),
         pool.query('SELECT count(*)::int as c FROM token_transfers'),
     ]);
     totals.base = { txs: tx.rows[0].c, blocks: bl.rows[0].c, addresses: addr.rows[0].c, transfers: tt.rows[0].c };
@@ -1182,6 +1212,7 @@ async function start() {
         console.log(`[api] Listening on 127.0.0.1:${PORT}`);
         indexChain();
         setInterval(indexChain, POLL_INTERVAL);
+        setTimeout(() => fillGaps().catch((e) => console.error('[indexer] filling gaps:', e.message)), 30000);
         setTimeout(refreshAddressStats, 10000);
         setInterval(refreshAddressStats, STATS_INTERVAL);
     });
@@ -1199,5 +1230,5 @@ if (require.main === module) {
     start();
 } else {
     // Tests (test/reorg.test.js) drive one indexing cycle at a time.
-    module.exports = { initSchema, indexChain, refreshAddressStats, topAddresses, pool, getState };
+    module.exports = { initSchema, indexChain, refreshAddressStats, topAddresses, fillGaps, pool, getState };
 }

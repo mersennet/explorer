@@ -1,6 +1,6 @@
 // JSON-RPC client. Handles batching, the privacy-gate error (-32605) and
 // method-not-found (-32601) gracefully so pages can degrade instead of crash.
-import { CONFIG } from './config.js';
+import { CONFIG, MARKETS } from './config.js';
 
 let _id = 1;
 
@@ -113,6 +113,7 @@ export const getStakingUnbonding = (delegator) => rpcSafe('mersennet_staking_get
 // precompile). Falls back to the static config list on older nodes.
 // Cached for the session; call getMarkets(true) to force a refetch.
 let _markets = null;
+const LISTED = new Set(MARKETS.map((m) => m.id));
 export async function getMarkets(force = false) {
   if (_markets && !force) return _markets;
   const live = await rpcSafe('mersennet_orders_getMarkets');
@@ -128,14 +129,13 @@ export async function getMarkets(force = false) {
         // on-chain price = human × priceScale (1 = integer prices)
         priceScale: (() => { try { return Math.max(1, Number(BigInt(m.priceScale ?? 1))); } catch { return 1; } })(),
         status: m.status || 'active',
-        // Listings from automated end-to-end runs (E2E<n>) are real markets
-        // but not products: kept addressable by id, left out of tab lists
-        // and counts (same rule as the trade API's HIDDEN_MARKET_PATTERN).
-        hidden: /^E2E\d*$/i.test(raw.split('/')[0]),
+        // Anyone can create a market on the chain, under any name. Those are real markets
+        // but not ours: kept addressable by id, left out of tab lists and counts (same
+        // rule as the trade API's LISTED_MARKET_IDS).
+        hidden: !LISTED.has(Number(m.id)),
       };
     });
   } else {
-    const { MARKETS } = await import('./config.js');
     _markets = MARKETS.map((m) => ({ ...m, status: 'active' }));
   }
   return _markets;
