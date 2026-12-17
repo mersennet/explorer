@@ -8,6 +8,7 @@ import { api } from '../api.js';
 import { render, icon, hashLink, addrLink, copyBtn, skeletonRows, emptyState } from '../ui.js';
 import { fmtNum, fmtMrsn, hexToNum, hexToBig, shortHash, timeAgo, fmtTime, gasPct, esc, fmtPx } from '../format.js';
 import { decodeInput } from '../abi.js';
+import { amountCell, loadAmounts } from '../amount.js';
 
 export default async function block(params = {}) {
   let alive = true;
@@ -59,6 +60,7 @@ export default async function block(params = {}) {
   const num = hexToNum(bl.number);
   let latest = num;
   try { latest = hexToNum(await getBlockNumber()); } catch {}
+  await loadAmounts();
   if (!alive) return;
 
   const txList = Array.isArray(bl.transactions) ? bl.transactions : [];
@@ -111,7 +113,7 @@ export default async function block(params = {}) {
         <span class="badge ${txCount ? 'accent' : 'neutral'}">${fmtNum(txCount)}</span></div>
       <div style="overflow-x:auto">
         <table class="tbl">
-          <thead><tr><th>Txn hash</th><th>Method</th><th>From</th><th></th><th>To</th><th class="num">Value</th></tr></thead>
+          <thead><tr><th>Txn hash</th><th>Method</th><th>From</th><th></th><th>To</th><th class="num">Amount</th></tr></thead>
           <tbody id="txBody"></tbody>
         </table>
       </div>
@@ -144,7 +146,7 @@ function txRow(tx) {
     <td style="font-size:var(--fs-xs)">${addrLink(tx.from, { short: true })}</td>
     <td style="color:var(--text-3)">${icon('arrow', 11)}</td>
     <td style="font-size:var(--fs-xs)">${create ? '<span class="badge neutral">create</span>' : addrLink(tx.to, { short: true })}</td>
-    <td class="num">${fmtMrsn(tx.value)} <span style="color:var(--text-3)">MRSN</span></td>
+    <td class="num">${amountCell(tx)}</td>
   </tr>`;
 }
 

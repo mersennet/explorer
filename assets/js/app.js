@@ -11,10 +11,7 @@ import { api } from './api.js';
 function buildShell() {
   document.getElementById('app').innerHTML = `
     <div class="shell" id="shell">
-      <aside class="sidebar" id="sidebar">
-        <a class="brand" href="/"><img src="/assets/logo.png" width="30" height="30" alt=""><span class="wordmark">Mersennet</span></a>
-        ${menuHtml()}
-      </aside>
+      ${menuHtml()}
       <div class="main">
         <header class="topbar">
           <button class="menu-btn" id="menuBtn" aria-label="Menu">${icon('menu')}</button>
@@ -43,20 +40,23 @@ function wire() {
   };
   document.getElementById('themeBtn').innerHTML = icon(saved === 'light' ? 'sun' : 'moon', 16);
 
-  wireMenu(document.getElementById('sidebar'));
+  wireMenu();
   // sidebar collapse / mobile
+  // A phone opens the whole menu as a drawer; a wider screen folds it to icons.
+  const phone = window.matchMedia('(max-width: 767px)');
+  const sidebar = document.getElementById('sidebar');
+  const fit = () => { sidebar.classList.toggle('drawer', phone.matches); sidebar.classList.remove('shown'); };
+  phone.addEventListener('change', fit);
+  fit();
   document.getElementById('menuBtn').onclick = () => {
-    if (window.innerWidth <= 900) document.getElementById('sidebar').classList.toggle('open');
-    else document.getElementById('shell').classList.toggle('collapsed');
+    if (phone.matches) sidebar.classList.toggle('shown');
+    else { document.getElementById('shell').classList.toggle('collapsed'); sidebar.classList.toggle('rail'); }
   };
   // mobile: close the drawer when a nav link is tapped or the page behind it is
   // touched, so navigation never leaves the sidebar covering the new content
   document.addEventListener('click', (e) => {
-    if (window.innerWidth > 900) return;
-    const sb = document.getElementById('sidebar');
-    if (!sb || !sb.classList.contains('open')) return;
-    if (e.target.closest('#menuBtn')) return;
-    if (e.target.closest('.nav-item') || !e.target.closest('#sidebar')) sb.classList.remove('open');
+    if (!sidebar.classList.contains('shown') || e.target.closest('#menuBtn')) return;
+    if (e.target.closest('.sm-item') || !e.target.closest('#sidebar')) sidebar.classList.remove('shown');
   });
 
   // search

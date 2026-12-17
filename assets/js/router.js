@@ -2,6 +2,7 @@
 // module under ./pages/. Each page module default-exports async (params) =>
 // (cleanupFn|void). The router runs the previous page's cleanup before
 // rendering the next. Legacy "#/x" URLs are redirected to clean "/x" paths.
+import { updateMenu } from './menu.js';
 
 const ROUTES = [
   { p: '', mod: 'home' },
@@ -95,12 +96,10 @@ async function dispatch() {
   try { if (typeof _cleanup === 'function') _cleanup(); } catch {}
   _cleanup = null;
   // nav highlight
-  document.querySelectorAll('.nav-item').forEach((n) => {
-    n.classList.toggle('active', n.dataset.route === (matched ? matched.mod : ''));
-  });
+  updateMenu();
   window.scrollTo(0, 0);
   // Distinct tab title per route (pages may refine it, e.g. block number).
-  const TITLES = { home: 'Dashboard', blocks: 'Blocks', block: 'Block', txs: 'Transactions', tx: 'Transaction', address: 'Address', accounts: 'Accounts', validators: 'Validators', clob: 'Order books', privacy: 'Privacy hub', verify: 'Verifiable chain', tokenomics: 'Tokenomics', network: 'Network', upgrades: 'Protocol upgrades', search: 'Search' };
+  const TITLES = { home: 'Explorer', blocks: 'Blocks', block: 'Block', txs: 'Transactions', tx: 'Transaction', address: 'Address', accounts: 'Addresses', validators: 'Validators', clob: 'Order books', privacy: 'Privacy hub', verify: 'Verifiable chain', tokenomics: 'Tokenomics', network: 'Network Specs', upgrades: 'Protocol upgrades', search: 'Search' };
   const t = matched ? TITLES[matched.mod] : 'Not found';
   const detail = matched && (params.id || params.hash || params.addr || params.market || params.block || params.q);
   document.title = `${t}${detail ? ' ' + String(detail).slice(0, 18) : ''} · Mersennet Explorer`;

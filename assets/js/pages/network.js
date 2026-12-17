@@ -32,7 +32,7 @@ const RPC_METHODS = [
 export default async function network() {
   render(`
     <div class="page-head">
-      <h1>${icon('network', 24)} Network</h1>
+      <h1>${icon('network', 24)} Network Specs</h1>
       <div class="sub">Chain parameters, endpoints, and native contracts for ${esc(CONFIG.chainName)}.</div>
     </div>
 

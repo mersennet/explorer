@@ -8,6 +8,7 @@ import { api } from '../api.js';
 import { render, icon, copyBtn, hashLink, addrLink, emptyState } from '../ui.js';
 import { fmtMrsn, fmtNum, fmtUnits, hexToBig, hexToNum, fmtTime, timeAgo, shortHash, shortAddr, gasPct, esc } from '../format.js';
 import { decodeInput, decodeLog, tokenMeta } from '../abi.js';
+import { amountCell, decodeOrder, loadAmounts } from '../amount.js';
 
 function methodOf(input) {
   if (!input || input === '0x' || input.length < 10) return { label: 'transfer', cls: 'method', sel: '0x', dec: null };
@@ -43,6 +44,7 @@ export default async function tx(params) {
     return;
   }
 
+  await loadAmounts();
   // fetch tx (may throw privacy-gated) + receipt (rpcSafe → null on error)
   let txData;
   try {
@@ -161,7 +163,8 @@ function renderTx(el, tx, receipt, block) {
     `<div class="k">${icon('clock',13)} Timestamp</div><div class="v">${ts ? `${fmtTime(ts)} <span style="color:var(--text-3)">(${timeAgo(ts)})</span>` : '-'}</div>`,
     `<div class="k">${icon('account',13)} From</div><div class="v">${addrLink(tx.from, { short: false })} ${copyBtn(tx.from)}</div>`,
     toRow,
-    `<div class="k">${icon('coins',13)} Value</div><div class="v">${fmtMrsn(tx.value, 8)} <span style="color:var(--text-3)">MRSN</span></div>`,
+    ...detailRows(tx),
+    `<div class="k">${icon('coins',13)} MRSN sent with it</div><div class="v">${fmtMrsn(tx.value, 8)} <span style="color:var(--text-3)">MRSN</span></div>`,
     `<div class="k">${icon('bolt',13)} Method</div><div class="v"><span class="badge ${m.cls}">${esc(m.label)}</span>${(m.label !== m.sel && m.sel !== '0x') ? ` <span class="mono" style="color:var(--text-3)">${esc(m.sel)}</span>` : ''}</div>`,
     `<div class="k">${icon('layers',13)} Nonce</div><div class="v">${fmtNum(hexToNum(tx.nonce))}</div>`,
     `<div class="k">${icon('gas',13)} Gas limit / used</div><div class="v">${fmtNum(hexToNum(tx.gas))}${gasUsed != null ? ` / ${fmtNum(hexToNum(gasUsed))}` : ''}${gasUsedPct != null ? ` <span style="color:var(--text-3)">(${gasUsedPct.toFixed(1)}%)</span>` : ''}</div>`,
@@ -224,6 +227,19 @@ function renderTx(el, tx, receipt, block) {
       toggle.innerHTML = `${icon('arrow', 12)} ${clamped ? 'Show full input' : 'Collapse'}`;
     };
   }
+}
+
+// The order, or the amount the call names, in words (nothing for a plain transfer).
+function detailRows(tx) {
+  const o = decodeOrder(tx);
+  if (o) {
+    return [
+      `<div class="k">${icon('clob',13)} Order</div><div class="v">${amountCell(tx)} <span style="color:var(--text-3)">USD · ${esc(o.tif)}</span></div>`,
+    ];
+  }
+  if (!tx.input || tx.input.length < 10 || hexToBig(tx.value) > 0n) return [];
+  const cell = amountCell(tx);
+  return cell.includes('>-<') ? [] : [`<div class="k">${icon('coins',13)} Amount</div><div class="v">${cell}</div>`];
 }
 
 function knownTag(addr) {

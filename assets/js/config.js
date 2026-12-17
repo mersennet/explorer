@@ -86,6 +86,8 @@ export const KNOWN_METHODS = {
   // MersennetStaking precompile
   '0x026e402b': 'delegate', '0x4d99dd16': 'undelegate',
   '0xef5cfb8c': 'claimRewards', '0x6e373bef': 'withdrawUnbonded',
+  '0x2713c8f8': 'addSelfStake', '0x79a2fbcf': 'registerValidator', '0xc8174260': 'unregisterValidator',
+  '0xef1f706b': 'rotateValidatorKey',
 };
 
 // CLOB markets — static fallback only. The live list comes from the

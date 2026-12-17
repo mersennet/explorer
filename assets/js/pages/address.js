@@ -4,6 +4,7 @@
 import { CONFIG, KNOWN_CONTRACTS, KNOWN_METHODS } from '../config.js';
 import { rpcBatch, getBalance, getNonce, getCode, getCodeAttestation, getOrdersAccount, collateralUnitsToWei, getMarkets, getStakingValidators, getStakingDelegation, getStakingUnbonding } from '../rpc.js';
 import { api } from '../api.js';
+import { amountCell, loadAmounts } from '../amount.js';
 import { render, icon, avatar, copyBtn, hashLink, addrLink, skeletonRows, emptyState } from '../ui.js';
 import { fmtMrsn, fmtNum, fmtUnits, hexToNum, shortHash, timeAgo, esc, fmtPx } from '../format.js';
 
@@ -22,7 +23,7 @@ export default async function address(params) {
   const known = KNOWN_CONTRACTS[addr];
 
   render(`
-    <div class="crumbs"><a href="/">Home</a> <span>/</span> <a href="/accounts">Accounts</a> <span>/</span> <span>Address</span></div>
+    <div class="crumbs"><a href="/">Home</a> <span>/</span> <a href="/accounts">Addresses</a> <span>/</span> <span>Address</span></div>
     <div class="card pad" style="margin-bottom:14px">
       <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">
         ${avatar(addr, 40)}
@@ -187,9 +188,9 @@ export default async function address(params) {
         'This explorer is reading directly from the node, which does not index per-address history. Connect the indexer to see a complete, paginated transaction list.'
       );
     }
-    const data = await api.addressTxs(addr, page, LIMIT);
+    const [data] = await Promise.all([api.addressTxs(addr, page, LIMIT), loadAmounts()]);
     const list = data && Array.isArray(data.txs) ? data.txs : [];
-    if (!list.length) return tableShell(['Tx hash', 'Block', 'From → To', 'Value', 'Age'],
+    if (!list.length) return tableShell(['Tx hash', 'Block', 'From → To', 'Amount', 'Age'],
       emptyRow(5, 'No transactions', 'This address has no recorded transactions yet.'));
     const rows = list.map((t) => {
       const out = (t.from_addr || '').toLowerCase() === addr;
@@ -200,12 +201,12 @@ export default async function address(params) {
         <td>${hashLink(t.hash, 'tx')}${method ? ` <span class="badge method">${esc(method)}</span>` : ''}</td>
         <td><a class="hash link" href="/block/${hexToNum(t.block_number)}">#${fmtNum(hexToNum(t.block_number))}</a></td>
         <td style="font-size:var(--fs-xs)"><span class="badge ${out ? 'warn' : 'ok'}" style="margin-right:6px">${out ? 'OUT' : 'IN'}</span>${counter ? addrLink(counter) : '<span class="badge neutral">create</span>'}</td>
-        <td class="num">${fmtMrsn(t.value)} <span style="color:var(--text-3)">MRSN</span></td>
+        <td class="num">${amountCell({ to: t.to_addr, value: t.value, input: t.input, block: t.block_number })}</td>
         <td class="num" style="color:var(--text-3)">${timeAgo(t.timestamp)}</td>
       </tr>`;
     }).join('');
     const total = data.total != null ? data.total : list.length;
-    return tableShell(['Tx hash', 'Block', 'From → To', 'Value', 'Age'], rows) + pager(page, total);
+    return tableShell(['Tx hash', 'Block', 'From → To', 'Amount', 'Age'], rows) + pager(page, total);
   }
 
   async function buildTokens(page) {

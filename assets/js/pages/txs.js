@@ -6,8 +6,9 @@ import { CONFIG, KNOWN_METHODS, KNOWN_CONTRACTS } from '../config.js';
 import { rpc, rpcBatch, getBlockNumber } from '../rpc.js';
 import { api } from '../api.js';
 import { ws } from '../ws.js';
+import { amountCell, loadAmounts } from '../amount.js';
 import { render, icon, hashLink, addrLink, skeletonRows, emptyState } from '../ui.js';
-import { fmtMrsn, fmtNum, hexToNum, timeAgo, esc } from '../format.js';
+import { fmtNum, hexToNum, timeAgo, esc } from '../format.js';
 
 const PAGE = CONFIG.itemsPerPage;       // txs per page
 const SCAN_BLOCKS = 600;                // RPC fallback: how far back to walk
@@ -52,7 +53,7 @@ export default async function txs() {
         <table class="tbl">
           <thead><tr>
             <th>Tx hash</th><th>Method</th><th class="num">Block</th><th>Age</th>
-            <th>From</th><th></th><th>To</th><th class="num">Value</th>
+            <th>From</th><th></th><th>To</th><th class="num">Amount</th>
           </tr></thead>
           <tbody id="txBody">${skeletonRows(10, 8)}</tbody>
         </table>
@@ -122,7 +123,7 @@ export default async function txs() {
         <td style="font-size:var(--fs-xs)">${addrLink(tx.from)}</td>
         <td style="color:var(--text-3)">${icon('arrow',12)}</td>
         <td style="font-size:var(--fs-xs)">${toCell}</td>
-        <td class="num">${fmtMrsn(tx.value)} <span style="color:var(--text-3)">MRSN</span></td>
+        <td class="num">${amountCell(tx)}</td>
       </tr>`;
     }).join('');
   }
@@ -185,6 +186,8 @@ export default async function txs() {
     card.querySelector('.card-title').after(note);
   }
 
+  await loadAmounts();
+  if (!alive) return;
   await load();
   if (!alive) return;
 
