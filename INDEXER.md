@@ -100,7 +100,7 @@ rsync -a --delete ./ root@server:/var/www/explorer/ \
 | `GET /api/address/:a/token-txs?page&limit[&token]` | paginated token transfers |
 | `GET /api/address/:a/tokens` | distinct tokens held/touched (balances via RPC) |
 | `GET /api/token/:a/transfers?page&limit` | transfers for one token |
-| `GET /api/top-accounts?limit` | most active accounts |
+| `GET /api/top-accounts?sort&page&limit` | addresses by `activity` (default) or `balance` (native MRSN, refreshed every 5 minutes) |
 | `GET /api/daily-stats?days` | per-day tx counts / unique senders |
 | `GET /api/miner-stats` | blocks produced per validator |
 | `GET /api/search?q` | resolve a hash / block / address |
