@@ -47,6 +47,7 @@ const server = http.createServer((req, res) => {
         } else if (method === 'eth_getTransactionReceipt') {
             result = { transactionHash: params[0], status: '0x1', gasUsed: '0x5208', contractAddress: null };
         } else if (method === 'eth_getLogs') result = [];
+        else if (method === 'eth_getBalance') result = hex(params[0].startsWith('0x22') ? 5n * 10n ** 18n : 10n ** 24n);
         res.setHeader('content-type', 'application/json');
         res.end(JSON.stringify({ jsonrpc: '2.0', id, result }));
     });
@@ -57,9 +58,10 @@ test('a branch switch on the node is undone in the index', async (t) => {
     t.after(() => server.close()); // first: a failed require must not leave it open
     process.env.RPC_URL = `http://127.0.0.1:${server.address().port}`;
     process.env.BATCH_SIZE = '8';
+    process.env.STATS_CHUNK = '7';
     const ix = require('../indexer');
     t.after(() => ix.pool.end());
-    await ix.pool.query('DROP TABLE IF EXISTS indexer_state, blocks, transactions, token_transfers, verified_contracts');
+    await ix.pool.query('DROP TABLE IF EXISTS indexer_state, blocks, transactions, token_transfers, verified_contracts, address_stats');
     await ix.initSchema();
     const q = async (sql, p) => (await ix.pool.query(sql, p)).rows;
 
@@ -68,6 +70,11 @@ test('a branch switch on the node is undone in the index', async (t) => {
     await ix.indexChain();
     assert.strictEqual(await ix.getState('last_indexed_block'), '30');
     assert.strictEqual((await q('SELECT count(*)::int AS c FROM transactions'))[0].c, 31);
+
+    // Addresses: counts follow the index, across a branch switch too.
+    const stats = async () => Object.fromEntries((await q('SELECT addr, tx_count::int AS n, balance::text AS b FROM address_stats')).map((r) => [r.addr.slice(2, 4), [r.n, r.b]]));
+    await ix.refreshAddressStats();
+    assert.deepStrictEqual(await stats(), { 22: [31, '5000000000000000000'], 33: [31, '1000000000000000000000000'], 11: [0, '1000000000000000000000000'] });
 
     // The node follows branch B from block 21 (longer, to 35). Block 27 of B
     // re-includes the transaction of A's block 25 (resubmitted from the mempool).
@@ -84,12 +91,20 @@ test('a branch switch on the node is undone in the index', async (t) => {
     assert.deepStrictEqual(moved, [{ n: 27 }]);
     assert.strictEqual((await q('SELECT count(*)::int AS c FROM transactions'))[0].c, 21 + 15 + 1);
 
+    assert.strictEqual((await stats())[22][0], 21, 'the abandoned blocks are off the counts');
+    await ix.refreshAddressStats();
+    await ix.refreshAddressStats();
+    assert.strictEqual((await stats())[22][0], 37);
+
     // A shorter switch, deeper than one batch, while nothing new arrives.
     build(5, 35, 'C', (n) => [h(`tx C ${n}`)]);
     await ix.indexChain();
     const top = await q('SELECT number::int AS n, hash FROM blocks ORDER BY number DESC LIMIT 1');
     assert.deepStrictEqual(top, [{ n: 35, hash: chain[35].hash }]);
     assert.strictEqual((await q("SELECT count(*)::int AS c FROM transactions WHERE hash LIKE '0x%' AND block_number >= 5"))[0].c, 31);
+
+    await ix.refreshAddressStats();
+    assert.deepStrictEqual([(await stats())[22][0], (await stats())[33][0]], [36, 36]);
 
     // No switch: nothing removed, nothing re-indexed.
     const before = (await q('SELECT count(*)::int AS c FROM blocks'))[0].c;

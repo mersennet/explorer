@@ -268,6 +268,7 @@ async function rewindTo(fork) {
     const client = await pool.connect();
     try {
         await client.query('BEGIN');
+        await uncountAddresses(client, fork);
         const t = await client.query('DELETE FROM token_transfers WHERE block_number >= $1', [fork]);
         const x = await client.query('DELETE FROM transactions WHERE block_number >= $1', [fork]);
         const b = await client.query('DELETE FROM blocks WHERE number >= $1', [fork]);
@@ -285,6 +286,102 @@ async function rewindTo(fork) {
         client.release();
     }
     indexedBlock = fork - 1;
+}
+
+// ─── Addresses: transaction counts and balances ──────────────────────────────
+// One row per address that appears in the index, for the explorer's Addresses
+// page. Counts follow the index (each block range is added once, a branch switch
+// takes its blocks off again in the same database transaction), so a ranking is
+// an index lookup; counting all transactions on every request took 24 s at 36 M.
+// Balances are the native MRSN of each address, read from the node.
+const STATS_KEY = 'address_stats_block';
+const STATS_CHUNK = parseInt(process.env.STATS_CHUNK) || 100000;
+const STATS_INTERVAL = parseInt(process.env.STATS_INTERVAL) || 5 * 60 * 1000;
+const COUNT_SQL = `SELECT addr, count(*)::bigint AS n FROM (
+        SELECT from_addr AS addr FROM transactions WHERE block_number BETWEEN $1 AND $2
+        UNION ALL
+        SELECT to_addr AS addr FROM transactions WHERE block_number BETWEEN $1 AND $2 AND to_addr IS NOT NULL
+    ) u GROUP BY addr`;
+
+// The last counted block; locks the row so counting and a branch switch take turns.
+async function lockStatsCursor(client) {
+    await client.query(`INSERT INTO indexer_state (key, value) VALUES ($1, '-1') ON CONFLICT (key) DO NOTHING`, [STATS_KEY]);
+    const r = await client.query('SELECT value FROM indexer_state WHERE key = $1 FOR UPDATE', [STATS_KEY]);
+    return parseInt(r.rows[0].value);
+}
+
+async function setStatsCursor(client, n) {
+    await client.query('UPDATE indexer_state SET value = $2, updated_at = NOW() WHERE key = $1', [STATS_KEY, String(n)]);
+}
+
+// Blocks from `fork` are about to be deleted: take their transactions off the counts.
+async function uncountAddresses(client, fork) {
+    const cursor = await lockStatsCursor(client);
+    if (cursor < fork) return;
+    await client.query(`UPDATE address_stats a SET tx_count = a.tx_count - c.n FROM (${COUNT_SQL}) c WHERE a.addr = c.addr`, [fork, cursor]);
+    await setStatsCursor(client, fork - 1);
+}
+
+async function countAddresses() {
+    for (;;) {
+        const client = await pool.connect();
+        try {
+            await client.query('BEGIN');
+            const cursor = await lockStatsCursor(client);
+            const top = await client.query(`SELECT value FROM indexer_state WHERE key = 'last_indexed_block'`);
+            const last = top.rows[0] ? parseInt(top.rows[0].value) : -1;
+            const to = Math.min(last, cursor + STATS_CHUNK);
+            if (to <= cursor) { await client.query('COMMIT'); return; }
+            const range = [cursor + 1, to];
+            await client.query(`INSERT INTO address_stats (addr, tx_count) ${COUNT_SQL}
+                ON CONFLICT (addr) DO UPDATE SET tx_count = address_stats.tx_count + EXCLUDED.tx_count`, range);
+            // Addresses that never sent or received a transaction themselves: proposers, created
+            // contracts, token holders.
+            await client.query(`INSERT INTO address_stats (addr, tx_count) SELECT DISTINCT addr, 0 FROM (
+                    SELECT miner AS addr FROM blocks WHERE number BETWEEN $1 AND $2
+                    UNION ALL SELECT contract_address FROM transactions WHERE block_number BETWEEN $1 AND $2 AND contract_address IS NOT NULL
+                    UNION ALL SELECT from_addr FROM token_transfers WHERE block_number BETWEEN $1 AND $2
+                    UNION ALL SELECT to_addr FROM token_transfers WHERE block_number BETWEEN $1 AND $2
+                ) u WHERE addr ~ '^0x[0-9a-f]{40}$' ON CONFLICT (addr) DO NOTHING`, range);
+            await setStatsCursor(client, to);
+            await client.query('COMMIT');
+            if (to >= last) return;
+        } catch (e) {
+            await client.query('ROLLBACK').catch(() => {});
+            throw e;
+        } finally {
+            client.release();
+        }
+    }
+}
+
+async function readBalances() {
+    const addrs = (await pool.query('SELECT addr FROM address_stats')).rows.map((r) => r.addr);
+    for (let i = 0; i < addrs.length; i += 500) {
+        const part = addrs.slice(i, i + 500);
+        const hex = await rpcParallel(part.map((a) => ['eth_getBalance', [a, 'latest']]));
+        const ok = part.map((a, j) => [a, hex[j]]).filter(([, v]) => v !== null); // a failed read keeps the last value
+        if (!ok.length) continue;
+        await pool.query(`UPDATE address_stats a SET balance = v.balance FROM
+                (SELECT unnest($1::text[]) AS addr, unnest($2::numeric[]) AS balance) v
+            WHERE a.addr = v.addr AND a.balance IS DISTINCT FROM v.balance`,
+            [ok.map(([a]) => a), ok.map(([, v]) => hexToBigStr(v))]);
+    }
+    if (addrs.length) await setState('address_balances_at', Math.floor(Date.now() / 1000));
+}
+
+let refreshingStats = false;
+async function refreshAddressStats() {
+    if (refreshingStats) return;
+    refreshingStats = true;
+    try {
+        await countAddresses();
+        await readBalances();
+    } catch (e) {
+        console.error('[addresses] refresh failed:', e.message);
+    } finally {
+        refreshingStats = false;
+    }
 }
 
 // ─── Main indexer loop ───────────────────────────────────────────────────────
@@ -920,14 +1017,16 @@ const server = http.createServer(async (req, res) => {
 
         // ── Top accounts by tx count ──────────────────
         if (path === '/api/top-accounts') {
-            const { limit } = parsePagination(url);
-            const data = await pool.query(`
-                SELECT addr, count(*)::int as tx_count FROM (
-                    SELECT from_addr as addr FROM transactions
-                    UNION ALL SELECT to_addr as addr FROM transactions WHERE to_addr IS NOT NULL
-                ) u GROUP BY addr ORDER BY tx_count DESC LIMIT $1
-            `, [limit]);
-            return sendJSON(res, 200, { accounts: data.rows });
+            const { page, limit, offset } = parsePagination(url);
+            const sort = url.searchParams.get('sort') === 'balance' ? 'balance' : 'activity';
+            const at = await getState('address_balances_at');
+            if (!at) return sendJSON(res, 503, { error: 'the address ranking is being prepared' });
+            const [data, count] = await Promise.all([
+                pool.query(`SELECT addr, tx_count::float8 AS tx_count, balance::text AS balance FROM address_stats
+                    ORDER BY ${sort === 'balance' ? 'balance DESC, tx_count DESC' : 'tx_count DESC, balance DESC'}, addr LIMIT $1 OFFSET $2`, [limit, offset]),
+                pool.query('SELECT count(*)::int AS n FROM address_stats'),
+            ]);
+            return sendJSON(res, 200, { accounts: data.rows, total: count.rows[0].n, page, limit, sort, balancesAt: Number(at) });
         }
 
         // ── Daily stats for charts ────────────────────
@@ -1021,6 +1120,13 @@ CREATE INDEX IF NOT EXISTS idx_tx_method          ON transactions (method_id);
 -- Collateral deposits/withdrawals and reward claims of one wallet (the trade terminal's account
 -- summary): 13 s for a wallet with 1.5M transactions without it, 0.1 s with it (10 Dec 2026).
 CREATE INDEX IF NOT EXISTS idx_tx_flows           ON transactions (from_addr, method_id) WHERE method_id IN ('0xbad4a01f','0x6112fe2e','0xef5cfb8c');
+CREATE TABLE IF NOT EXISTS address_stats (
+    addr      text PRIMARY KEY,
+    tx_count  bigint NOT NULL DEFAULT 0,
+    balance   numeric NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_as_activity        ON address_stats (tx_count DESC);
+CREATE INDEX IF NOT EXISTS idx_as_balance         ON address_stats (balance DESC);
 CREATE TABLE IF NOT EXISTS verified_contracts (
     address          text PRIMARY KEY,
     contract_name    text NOT NULL,
@@ -1070,6 +1176,8 @@ async function start() {
         console.log(`[api] Listening on 127.0.0.1:${PORT}`);
         indexChain();
         setInterval(indexChain, POLL_INTERVAL);
+        setTimeout(refreshAddressStats, 10000);
+        setInterval(refreshAddressStats, STATS_INTERVAL);
     });
 }
 
@@ -1085,5 +1193,5 @@ if (require.main === module) {
     start();
 } else {
     // Tests (test/reorg.test.js) drive one indexing cycle at a time.
-    module.exports = { initSchema, indexChain, pool, getState };
+    module.exports = { initSchema, indexChain, refreshAddressStats, pool, getState };
 }
