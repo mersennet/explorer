@@ -76,6 +76,10 @@ test('a branch switch on the node is undone in the index', async (t) => {
     await ix.refreshAddressStats();
     assert.deepStrictEqual(await stats(), { 22: [31, '5000000000000000000'], 33: [31, '1000000000000000000000000'], 11: [0, '1000000000000000000000000'] });
 
+    // Ranked as numbers (as text "5..." would come before "1...").
+    assert.deepStrictEqual((await ix.topAddresses('balance', 3)).map((r) => r.addr.slice(2, 4)), ['33', '11', '22']);
+    assert.strictEqual((await ix.topAddresses('activity', 1))[0].addr.slice(2, 4), '33');
+
     // The node follows branch B from block 21 (longer, to 35). Block 27 of B
     // re-includes the transaction of A's block 25 (resubmitted from the mempool).
     build(21, 35, 'B', (n) => (n === 27 ? [h('tx A 25'), h(`tx B ${n}`)] : [h(`tx B ${n}`)]));

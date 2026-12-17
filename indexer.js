@@ -370,6 +370,13 @@ async function readBalances() {
     if (addrs.length) await setState('address_balances_at', Math.floor(Date.now() / 1000));
 }
 
+// Ordered by the columns themselves: a bare "balance" would mean the text in the output.
+async function topAddresses(sort, limit, offset = 0) {
+    const order = sort === 'balance' ? 'a.balance DESC, a.tx_count DESC' : 'a.tx_count DESC, a.balance DESC';
+    return (await pool.query(`SELECT a.addr, a.tx_count::float8 AS tx_count, a.balance::text AS balance
+        FROM address_stats a ORDER BY ${order}, a.addr LIMIT $1 OFFSET $2`, [limit, offset])).rows;
+}
+
 let refreshingStats = false;
 async function refreshAddressStats() {
     if (refreshingStats) return;
@@ -1021,12 +1028,11 @@ const server = http.createServer(async (req, res) => {
             const sort = url.searchParams.get('sort') === 'balance' ? 'balance' : 'activity';
             const at = await getState('address_balances_at');
             if (!at) return sendJSON(res, 503, { error: 'the address ranking is being prepared' });
-            const [data, count] = await Promise.all([
-                pool.query(`SELECT addr, tx_count::float8 AS tx_count, balance::text AS balance FROM address_stats
-                    ORDER BY ${sort === 'balance' ? 'balance DESC, tx_count DESC' : 'tx_count DESC, balance DESC'}, addr LIMIT $1 OFFSET $2`, [limit, offset]),
+            const [accounts, count] = await Promise.all([
+                topAddresses(sort, limit, offset),
                 pool.query('SELECT count(*)::int AS n FROM address_stats'),
             ]);
-            return sendJSON(res, 200, { accounts: data.rows, total: count.rows[0].n, page, limit, sort, balancesAt: Number(at) });
+            return sendJSON(res, 200, { accounts, total: count.rows[0].n, page, limit, sort, balancesAt: Number(at) });
         }
 
         // ── Daily stats for charts ────────────────────
@@ -1193,5 +1199,5 @@ if (require.main === module) {
     start();
 } else {
     // Tests (test/reorg.test.js) drive one indexing cycle at a time.
-    module.exports = { initSchema, indexChain, refreshAddressStats, pool, getState };
+    module.exports = { initSchema, indexChain, refreshAddressStats, topAddresses, pool, getState };
 }
