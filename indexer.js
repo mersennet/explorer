@@ -79,6 +79,26 @@ async function setState(key, value) {
     );
 }
 
+// ─── One database, one chain ────────────────────────────────────────────────
+// The index belongs to the chain it was started on. When the node behind RPC_URL
+// serves another chain (a wrong address, a test node), its blocks would read
+// as a branch switch and the index would be taken down piece by piece, so nothing
+// is read or written until the right chain answers again.
+let otherChain = null; // the last chain refused, to log a change once
+async function onOurChain() {
+    const chain = hexToInt(await rpc('eth_chainId'));
+    if (!chain) throw new Error('the node did not name its chain');
+    let ours = await getState('chain_id');
+    if (!ours) { await setState('chain_id', chain); ours = String(chain); }
+    if (String(chain) === ours) {
+        if (otherChain) { console.warn(`[indexer] the node serves chain ${ours} again: going on`); otherChain = null; }
+        return true;
+    }
+    if (otherChain !== chain) console.error(`[indexer] HALT: the node serves chain ${chain}, this index is chain ${ours}: nothing read, nothing deleted`);
+    otherChain = chain;
+    return false;
+}
+
 async function insertBlocks(blocks) {
     if (!blocks.length) return;
     const values = [];
@@ -392,6 +412,7 @@ async function refreshAddressStats() {
     if (refreshingStats) return;
     refreshingStats = true;
     try {
+        if (!await onOurChain()) return;
         await countAddresses();
         await readBalances();
     } catch (e) {
@@ -430,6 +451,7 @@ async function storeRange(client, { blocks, txs, receipts, transfers }) {
 // Blocks missing inside the index (from before fetchRange insisted on complete answers):
 // read and stored one by one, when they fit between their neighbours by hash.
 async function fillGaps(limit = 1000) {
+    if (!await onOurChain()) return 0;
     const gaps = await pool.query(`SELECT number + 1 AS lo, nx - 1 AS hi FROM
         (SELECT number, lead(number) OVER (ORDER BY number) AS nx FROM blocks) b WHERE nx - number > 1 ORDER BY 1`);
     const missing = gaps.rows.flatMap((g) => Array.from({ length: Number(g.hi) - Number(g.lo) + 1 }, (_, i) => Number(g.lo) + i)).slice(0, limit);
@@ -467,6 +489,7 @@ async function indexChain() {
     indexing = true;
 
     try {
+        if (!await onOurChain()) { indexing = false; return; }
         const latestHex = await rpc('eth_blockNumber');
         const latest = hexToInt(latestHex);
         chainHead = latest;

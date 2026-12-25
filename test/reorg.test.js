@@ -14,6 +14,7 @@ const hex = (n) => '0x' + n.toString(16);
 
 // The fake node: one chain of blocks, replaceable from any height.
 let chain = [];
+let chainId = 131071;
 let refuse = null; // { method, block }: the node does not answer these
 function block(n, branch, parentHash, txHashes) {
     const hash = h(`block ${n} ${branch}`);
@@ -42,7 +43,8 @@ const server = http.createServer((req, res) => {
         const { id, method, params } = JSON.parse(body);
         if (refuse && method === refuse.method && (!refuse.block || parseInt(params[0], 16) === refuse.block)) { res.statusCode = 500; return res.end(); }
         let result = null;
-        if (method === 'eth_blockNumber') result = hex(chain.length - 1);
+        if (method === 'eth_chainId') result = hex(chainId);
+        else if (method === 'eth_blockNumber') result = hex(chain.length - 1);
         else if (method === 'eth_getBlockByNumber') {
             const b = chain[parseInt(params[0], 16)];
             result = b ? (params[1] ? b : { ...b, transactions: b.transactions.map((t) => t.hash) }) : null;
@@ -142,4 +144,25 @@ test('a branch switch on the node is undone in the index', async (t) => {
     await ix.refreshAddressStats();
     assert.strictEqual((await stats())[22][0], counted);
     assert.strictEqual((await q('SELECT count(*)::int AS c FROM blocks'))[0].c, 41);
+
+    // The node starts to serve another chain: a young one, then one that is longer. The index
+    // stays as it is (blocks, balances, cursor), and goes on when the first chain answers again.
+    const everything = async () => JSON.stringify([await q('SELECT * FROM blocks ORDER BY number'), await q('SELECT * FROM address_stats ORDER BY addr'), await tip()]);
+    const kept = await everything();
+    const first = chain.slice();
+    chainId = 31337;
+    for (const top of [3, 60]) {
+        chain = [];
+        build(0, top, 'other chain', (n) => [h(`tx other ${n}`)]);
+        await ix.indexChain();
+        await ix.indexChain();
+        await ix.refreshAddressStats();
+        assert.strictEqual(await ix.fillGaps(), 0);
+        assert.strictEqual(await everything(), kept, `other chain at ${top}`);
+    }
+    chain = first;
+    chainId = 131071;
+    build(41, 43, 'C', (n) => [h(`tx C ${n}`)]);
+    await ix.indexChain();
+    assert.strictEqual(await tip(), 43);
 });
