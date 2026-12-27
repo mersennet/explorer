@@ -22,8 +22,24 @@ branch. Every cycle the indexer compares the hash of its last indexed block with
 the node's; on a difference it walks back to where they agree, deletes the blocks,
 transactions and token transfers above that point in one transaction, and indexes
 the node's branch from there (log line `REORG: ...`). A batch that does not link by
-parent hash to what is stored is not committed. Test: `deploy/test-reorg.sh` (a fake
-node switching branch, against a throwaway Postgres in Docker).
+parent hash to what is stored is not committed. It never takes down more than 256
+blocks (what a node can roll back): when none of the last 256 indexed blocks agrees
+with the node, the node is behind or serves another history, and the indexer logs
+`HALT: ...`, deletes nothing and checks again every cycle.
+
+**One database, one chain.** The index records the chain it belongs to in
+`indexer_state`: `chain_id` and `chain_block1` (the hash of block 1; our nodes do not
+serve block 0). When the node serves another chain id, or the same id with another
+block 1 (a chain started again, a rehearsal network that shared the id), or does not
+serve block 1, the indexer logs `HALT: ...` and reads and deletes nothing until the
+right chain answers again; the chain is asked again right before any branch switch
+deletes blocks. An empty database takes the chain that answers. A database that holds
+blocks but names no chain halts until a person records it, as the log line says:
+`INSERT INTO indexer_state (key, value) VALUES ('chain_id', '<id>');` (block 1's hash
+is then taken from the index's own block 1). A new chain needs a new database.
+
+Test: `deploy/test-reorg.sh` (a fake node switching branch and chain, against a
+throwaway Postgres in Docker).
 
 ## Deploy (separate from the static site)
 
@@ -129,5 +145,6 @@ DB_PASS=… node seed-verified.js   # idempotent; re-run after a redeploy
 ## Configuration
 
 All via env (see `.env.example`): `RPC_URL`, `PORT`, `DB_*`, and ingestion
-tuning `BATCH_SIZE` / `POLL_INTERVAL` / `CONCURRENCY`; `REORG_SEARCH_DEPTH` (1024)
-bounds how far back one cycle looks for where the branches part.
+tuning `BATCH_SIZE` / `POLL_INTERVAL` / `CONCURRENCY`. How far back one cycle looks
+for where the branches part is fixed at 256 blocks, the nodes' own rollback window
+(`REORG_SEARCH_DEPTH` is no longer read).

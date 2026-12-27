@@ -213,7 +213,7 @@ function stat(ic, label, value, meta, tag) {
   return `<div class="stat">
     <span class="ico-bg">${icon(ic, 26)}</span>
     <div class="label">${icon(ic, 13)} ${esc(label)}</div>
-    <div class="value sm">${value}</div>
+    <div class="value small">${value}</div>
     <div class="meta">${meta}</div>
     ${tag ? `<div class="meta" style="margin-top:6px"><span class="badge accent">${esc(tag)}</span></div>` : ''}
   </div>`;

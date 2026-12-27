@@ -79,6 +79,75 @@ async function setState(key, value) {
     );
 }
 
+// ─── One database, one chain ────────────────────────────────────────────────
+// The index belongs to one chain, known by its chain id and the hash of its block 1
+// (our nodes do not serve block 0). When the node behind RPC_URL serves another
+// chain (a wrong address, a test node) or the same chain id with another history
+// (a chain started again from block 0, a rehearsal network that shared the id), its
+// blocks would read as a branch switch and the index would be taken down piece by
+// piece, so nothing is read or written until the right chain answers again.
+//
+// A halt is logged when it starts or changes and once when it ends: the checks run
+// every few seconds.
+function haltLog() {
+    let last = null;
+    return {
+        halt(reason) { if (reason !== last) console.error(`[indexer] HALT: ${reason}`); last = reason; return false; },
+        clear(message) { if (last) console.warn(`[indexer] ${message}`); last = null; },
+    };
+}
+const chainHalt = haltLog();
+const short = (hash) => (hash ? `${hash.slice(0, 10)}...` : 'none');
+
+async function onOurChain() {
+    const [idHex, nodeOne] = await Promise.all([rpc('eth_chainId'), rpc('eth_getBlockByNumber', ['0x1', false])]);
+    const chain = hexToInt(idHex);
+    if (!chain) throw new Error('the node did not name its chain');
+    const nodeHash = nodeOne ? nodeOne.hash : null;
+    const untouched = 'nothing read, nothing deleted';
+
+    let ours = await getState('chain_id');
+    if (!ours) {
+        // Only an empty index takes the chain that answers; one that holds blocks may be of
+        // any chain, and a person says which.
+        if (await pool.query('SELECT 1 FROM blocks LIMIT 1').then((r) => r.rows.length)) {
+            return chainHalt.halt(`this index holds blocks but names no chain. If they are of chain ${chain} (the node's), record it by hand: `
+                + `INSERT INTO indexer_state (key, value) VALUES ('chain_id', '${chain}'); ${untouched}`);
+        }
+        await setState('chain_id', chain);
+        ours = String(chain);
+        console.log(`[indexer] empty index: it belongs to chain ${chain} from now on`);
+    }
+    if (String(chain) !== ours) return chainHalt.halt(`the node serves chain ${chain}, this index is chain ${ours}: ${untouched}`);
+
+    if (!nodeHash && hexToInt(await rpc('eth_blockNumber')) >= 1) {
+        return chainHalt.halt(`the node (chain ${chain}) does not serve block 1, so it cannot be shown to hold this index's chain: ${untouched}`);
+    }
+    let one = await getState('chain_block1');
+    if (!one && nodeHash) {
+        // Not recorded yet (an index from before this check, or a chain adopted before it had
+        // a block 1): the index's own block 1, or the node's once the node holds the lowest
+        // block stored (a different history differs there too).
+        one = await storedHash(1);
+        if (!one) {
+            const low = (await pool.query('SELECT number, hash FROM blocks ORDER BY number LIMIT 1')).rows[0];
+            const there = low ? await rpc('eth_getBlockByNumber', ['0x' + Number(low.number).toString(16), false]) : null;
+            if (!low || (there && there.hash === low.hash)) one = nodeHash;
+            else {
+                return chainHalt.halt(`the node (chain ${chain}) does not hold this index's lowest block ${low.number}, so its block 1 cannot be taken as this index's. `
+                    + `If it is, record it by hand: INSERT INTO indexer_state (key, value) VALUES ('chain_block1', '${nodeHash}'); ${untouched}`);
+            }
+        }
+        await setState('chain_block1', one);
+    }
+    if (one && nodeHash !== one) {
+        return chainHalt.halt(`the node serves chain ${chain} with another history (its block 1 is ${short(nodeHash)}, this index's is ${short(one)}): `
+            + `a chain started again or another network with the same id: ${untouched}`);
+    }
+    chainHalt.clear(`the node serves this index's chain ${ours} again: going on`);
+    return true;
+}
+
 async function insertBlocks(blocks) {
     if (!blocks.length) return;
     const values = [];
@@ -229,16 +298,21 @@ function extractTokenTransfers(logs) {
 // After a network split heals, a node on the side that lost rolls back its
 // unfinalized blocks (up to 256) and follows the other branch. Blocks indexed
 // from the abandoned branch are found by hash, removed with their transactions
-// and transfers, and indexing resumes where the branches part.
-const REORG_SEARCH_DEPTH = parseInt(process.env.REORG_SEARCH_DEPTH) || 1024;
+// and transfers, and indexing resumes where the branches part. The index never
+// takes down more than the nodes can roll back: when no block within that window
+// agrees, the node is behind or serves another history, and the indexer waits.
+const MAX_REWIND = 256;
+const depthHalt = haltLog();
 
 async function storedHash(n) {
     const r = await pool.query('SELECT hash FROM blocks WHERE number = $1', [n]);
     return r.rows[0] ? r.rows[0].hash : null;
 }
 
-// The lowest indexed height the node no longer holds, or null when the index
-// still matches the node (or the node cannot be asked right now).
+// Where the index and the node part: null when the index still matches the node
+// (or the node cannot be asked right now), { fork } with the lowest indexed height
+// the node no longer holds, or { deeper: top } when none of the last MAX_REWIND
+// indexed blocks below `top` agrees with the node.
 async function findReorgPoint(tip) {
     const top = await pool.query(
         'SELECT number, hash FROM blocks WHERE number <= $1 ORDER BY number DESC LIMIT 1', [tip]);
@@ -251,23 +325,30 @@ async function findReorgPoint(tip) {
         return null;
     }
     if (nodeBlock && nodeBlock.hash === top.rows[0].hash) return null;
-    const floor = Math.max(0, topNum - REORG_SEARCH_DEPTH);
+    // Taking down `fork`..topNum must stay within MAX_REWIND blocks.
+    const floor = Math.max(0, topNum - MAX_REWIND);
     let fork = topNum;
     for (let n = topNum - 1; n >= floor; n--) {
         const mine = await storedHash(n);
         if (!mine) continue; // a gap in the index: look further down
         const b = await rpc('eth_getBlockByNumber', ['0x' + n.toString(16), false]);
-        if (b && b.hash === mine) return fork;
+        if (b && b.hash === mine) return { fork };
         fork = n;
     }
-    // Deeper than we look: rewind that far; the next cycle checks again below.
-    return fork;
+    return { deeper: topNum };
 }
 
+// Takes down the blocks from `fork` up. Refuses (false) more than MAX_REWIND of them.
 async function rewindTo(fork) {
     const client = await pool.connect();
     try {
         await client.query('BEGIN');
+        const top = Number((await client.query('SELECT max(number) AS n FROM blocks')).rows[0].n ?? fork - 1);
+        if (top - fork + 1 > MAX_REWIND) {
+            await client.query('ROLLBACK');
+            depthHalt.halt(`asked to take down blocks ${fork}-${top}, more than the ${MAX_REWIND} a node can roll back: nothing deleted`);
+            return false;
+        }
         await uncountAddresses(client, fork);
         const t = await client.query('DELETE FROM token_transfers WHERE block_number >= $1', [fork]);
         const x = await client.query('DELETE FROM transactions WHERE block_number >= $1', [fork]);
@@ -286,6 +367,7 @@ async function rewindTo(fork) {
         client.release();
     }
     indexedBlock = fork - 1;
+    return true;
 }
 
 // ─── Addresses: transaction counts and balances ──────────────────────────────
@@ -392,6 +474,7 @@ async function refreshAddressStats() {
     if (refreshingStats) return;
     refreshingStats = true;
     try {
+        if (!await onOurChain()) return;
         await countAddresses();
         await readBalances();
     } catch (e) {
@@ -430,6 +513,7 @@ async function storeRange(client, { blocks, txs, receipts, transfers }) {
 // Blocks missing inside the index (from before fetchRange insisted on complete answers):
 // read and stored one by one, when they fit between their neighbours by hash.
 async function fillGaps(limit = 1000) {
+    if (!await onOurChain()) return 0;
     const gaps = await pool.query(`SELECT number + 1 AS lo, nx - 1 AS hi FROM
         (SELECT number, lead(number) OVER (ORDER BY number) AS nx FROM blocks) b WHERE nx - number > 1 ORDER BY 1`);
     const missing = gaps.rows.flatMap((g) => Array.from({ length: Number(g.hi) - Number(g.lo) + 1 }, (_, i) => Number(g.lo) + i)).slice(0, limit);
@@ -467,6 +551,7 @@ async function indexChain() {
     indexing = true;
 
     try {
+        if (!await onOurChain()) { indexing = false; return; }
         const latestHex = await rpc('eth_blockNumber');
         const latest = hexToInt(latestHex);
         chainHead = latest;
@@ -476,8 +561,19 @@ async function indexChain() {
 
         // Before anything else: is what we indexed still the node's chain?
         if (indexedBlock >= 0) {
-            const fork = await findReorgPoint(indexedBlock);
-            if (fork !== null) await rewindTo(fork);
+            const split = await findReorgPoint(indexedBlock);
+            if (split && split.deeper !== undefined) {
+                depthHalt.halt(`none of the ${MAX_REWIND} indexed blocks below ${split.deeper} agrees with the node, more than a node can roll back: `
+                    + 'the node is behind, or serves another history. Nothing deleted; checking again every cycle');
+                indexing = false;
+                return;
+            }
+            if (split) {
+                // The node behind RPC_URL may have changed since the start of the cycle: its chain
+                // is asked again right before anything is deleted.
+                if (!await onOurChain() || !await rewindTo(split.fork)) { indexing = false; return; }
+            }
+            depthHalt.clear('the index agrees with the node again: going on');
         }
 
         if (latest <= indexedBlock) { indexing = false; return; }
