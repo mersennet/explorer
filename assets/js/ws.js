@@ -35,6 +35,8 @@ function open() {
       leftBeforeAck.delete(localId);
       return;
     }
+    // The node ended a subscription (this page read too slowly): start over, onopen subscribes everything again.
+    if (msg.params && msg.params.subscription && msg.params.error) { try { sock.close(); } catch {} return; }
     const r = msg.params && msg.params.result;
     const subId = msg.params && msg.params.subscription;
     if (r === undefined) return;
