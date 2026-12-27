@@ -10,6 +10,7 @@ let reconnectT = null;
 let connected = false;
 const subs = new Map();        // localId -> { topic, params, cb, serverId }
 const pendingByReqId = new Map(); // jsonrpc id -> localId (awaiting subscribe ack)
+const leftBeforeAck = new Map(); // localId -> sub, given up before the node answered its subscribe
 let localSeq = 1, reqSeq = 1000;
 
 function open() {
@@ -19,13 +20,19 @@ function open() {
   sock.onopen = () => {
     connected = true; backoff = 1000;
     document.dispatchEvent(new CustomEvent('ws:status', { detail: { connected: true } }));
-    for (const [localId, s] of subs) sendSubscribe(localId, s);
+    leftBeforeAck.clear(); // the old socket's subscriptions ended with it
+    for (const [localId, s] of subs) { s.serverId = null; sendSubscribe(localId, s); }
   };
   sock.onmessage = (ev) => {
     let msg; try { msg = JSON.parse(ev.data); } catch { return; }
     if (msg.id && pendingByReqId.has(msg.id)) {
       const localId = pendingByReqId.get(msg.id); pendingByReqId.delete(msg.id);
-      if (msg.result) { const s = subs.get(localId); if (s) s.serverId = msg.result; }
+      if (msg.result) {
+        const s = subs.get(localId);
+        if (s) s.serverId = msg.result;
+        else if (leftBeforeAck.has(localId)) { const gone = leftBeforeAck.get(localId); gone.serverId = msg.result; sendUnsubscribe(gone); }
+      }
+      leftBeforeAck.delete(localId);
       return;
     }
     const r = msg.params && msg.params.result;
@@ -44,12 +51,19 @@ function schedule() {
   if (reconnectT) return;
   reconnectT = setTimeout(() => { reconnectT = null; backoff = Math.min(backoff * 1.7, 15000); open(); }, backoff);
 }
+const isEth = (topic) => topic.startsWith('newHeads') || topic === 'logs' || topic === 'newPendingTransactions';
+// A node keeps a limited number of subscriptions per connection: a page that is left
+// ends its subscriptions there too.
+function sendUnsubscribe(s) {
+  if (!s.serverId || !sock || sock.readyState !== 1) return;
+  const method = isEth(s.topic) ? 'eth_unsubscribe' : 'mersennet_unsubscribe';
+  sock.send(JSON.stringify({ jsonrpc: '2.0', id: reqSeq++, method, params: [s.serverId] }));
+}
 function sendSubscribe(localId, s) {
   if (!sock || sock.readyState !== 1) return;
   const id = reqSeq++;
   pendingByReqId.set(id, localId);
-  const method = s.topic.startsWith('newHeads') || s.topic === 'logs' || s.topic === 'newPendingTransactions'
-    ? 'eth_subscribe' : 'mersennet_subscribe';
+  const method = isEth(s.topic) ? 'eth_subscribe' : 'mersennet_subscribe';
   sock.send(JSON.stringify({ jsonrpc: '2.0', id, method, params: [s.topic, ...(s.params || [])] }));
 }
 
@@ -63,6 +77,12 @@ export const ws = {
     subs.set(localId, s);
     open();
     if (connected) sendSubscribe(localId, s);
-    return () => { subs.delete(localId); };
+    return () => {
+      const s = subs.get(localId);
+      subs.delete(localId);
+      if (!s) return;
+      if (s.serverId) sendUnsubscribe(s);
+      else if ([...pendingByReqId.values()].includes(localId)) leftBeforeAck.set(localId, s);
+    };
   },
 };
