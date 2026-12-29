@@ -370,7 +370,7 @@ html.light .stat .value { text-shadow: none; }
 @media (max-width: 1365px) { .sc-tbl .sc-mid { display: none; } }
 .sc-detail > td { background: var(--bg-card-2); padding: 0 !important; }
 .sc-tbl tbody tr.sc-detail:hover { background: transparent; }
-.sc-detail-body { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 18px 26px; padding: 16px 18px 18px; font-family: var(--font-ui); white-space: normal; }
+.sc-detail-body { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px 26px; padding: 16px 18px 18px; font-family: var(--font-ui); white-space: normal; }
 .sc-detail-body h3 { font-size: 12.5px; font-weight: 600; color: var(--text-2); margin: 0 0 8px; }
 .sc-detail-body h3:not(:first-child) { margin-top: 14px; }
 .sc-full { display: flex; align-items: center; gap: 4px; font-size: var(--fs-xs); word-break: break-all; margin-bottom: 4px; }

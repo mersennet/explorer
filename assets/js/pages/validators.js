@@ -628,16 +628,17 @@ function detailHtml(r, m, d) {
   if (r.status === 'jailed') stakeRows.push(['Jailed until', `epoch ${fmtNum(r.jailedUntilEpoch)} (block ${fmtNum(r.jailedUntilEpoch * m.epochBlocks)})`]);
   if (r.build) stakeRows.push(['Build', `<span class="mono">${esc(r.build.version || r.build.build)}</span>${r.build.seenAt ? `<div class="sc-sub">seen ${esc(timeAgo(Date.parse(r.build.seenAt) / 1000))}</div>` : ''}`]);
   const kv = (rows) => `<dl class="sc-kv">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
-  const epochThis = r.upE ? `${pct(r.upE)} (${fmtNum(r.upE.own)} of ${fmtNum(r.upE.turns)})` : '-';
+  // "100%, 58 of 58": uptime and own turns proposed of own turns.
+  const up = (u) => (u && u.turns ? `${u.approx ? '≈' : ''}${pct(u)}, ${fmtNum(u.own)} of ${fmtNum(u.turns)}` : '-');
   const turnRows = [
-    ['This epoch', epochThis],
-    ['Previous epoch', r.upPrev && r.upPrev.turns ? `${pct(r.upPrev)} (${fmtNum(r.upPrev.own)} of ${fmtNum(r.upPrev.turns)})` : '-'],
-    ['7 days', r.up7 && r.up7.turns ? `${pct(r.up7)} (${fmtNum(r.up7.own)} of ${fmtNum(r.up7.turns)})` : '-'],
-    ['30 days', r.up30 && r.up30.turns ? `${pct(r.up30)} (${fmtNum(r.up30.own)} of ${fmtNum(r.up30.turns)})` : '-'],
-    ['Days with blocks (30 days)', r.days30 == null ? '-' : fmtNum(r.days30)],
-    ['Missed this epoch', `${fmtNum(r.missedSlots)} (chain counter)`],
-    ...(r.waits == null ? [] : [['Backup waits this epoch', fmtNum(r.waits)]]),
-    ['Covered this epoch', r.upE && !r.upE.approx ? `${fmtNum(r.upE.covered)} blocks for others` : '-'],
+    ['This epoch', up(r.upE)],
+    ['Previous epoch', up(r.upPrev)],
+    ['7 days', up(r.up7)],
+    ['30 days', up(r.up30)],
+    ['Days with blocks', r.days30 == null ? '-' : `${fmtNum(r.days30)} of 30`],
+    ['Missed this epoch', fmtNum(r.missedSlots)],
+    ...(r.waits == null ? [] : [['Backup waits', fmtNum(r.waits)]]),
+    ['Covered this epoch', r.upE && !r.upE.approx ? fmtNum(r.upE.covered) : '-'],
   ];
   let hist = '';
   let lists = '';
