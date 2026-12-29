@@ -235,7 +235,7 @@ export default async function validators(params = {}) {
       const name = c.plain || c.label.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
       if (c.key === 'rank') { opts.push(['rank:1', 'Rank']); continue; }
       if (c.key === 'validator') { opts.push(['validator:1', 'Address']); continue; }
-      opts.push([`${c.key}:${c.better === 'low' ? 1 : -1}`, `${name}, ${c.better === 'low' ? 'fewest first' : 'highest first'}`]);
+      opts.push([`${c.key}:${c.better === 'low' ? 1 : -1}`, c.menu || `${name}, ${c.better === 'low' ? 'fewest first' : 'highest first'}`]);
     }
     const cur = `${ui.sort.key}:${ui.sort.dir}`;
     if (!opts.some(([v]) => v === cur)) opts.push([cur, 'Custom (column header)']);
@@ -480,7 +480,7 @@ function columns(m) {
       tip: 'Active, benched, jailed, pending, standby or leaving',
       help: 'Active: in this epoch\'s set and taking turns. Benched: missed 3 turns this epoch, so it gets no more turns until the epoch ends (it still signs blocks). Jailed: left out of the set after a bad epoch, for one epoch or longer when it repeats; its stake stays. Pending: registered this epoch, joins at the next. Standby: registered but not in the set (below the minimum stake or outside the top by stake). Leaving: asked to exit at the epoch\'s end.',
       sortVal: (r) => STATUS_ORDER[statusKey(r)] ?? 9,
-      better: 'low',
+      better: 'low', menu: 'Status, active first',
       cell: (r) => statusBadge(r, m),
     },
     {
@@ -543,7 +543,7 @@ function columns(m) {
       tip: 'The node build the network\'s build check last saw on this validator',
       help: 'The node build this validator runs, as the network\'s build check last saw it (it asks every node it can reach every few minutes; a node behind a closed port is not seen). Behind: an older build than the current release, with the upgrade command.',
       sortVal: (r) => (r.build ? (r.build.outdated ? 1 : 0) : null),
-      better: 'low',
+      better: 'low', menu: 'Build, current first',
       cell: (r) => (r.build ? buildMarker(r.build.build, m.latestBuild, r.build.outdated) : '<span class="sc-dim" title="Not reachable by the build check">not seen</span>'),
     },
     {
