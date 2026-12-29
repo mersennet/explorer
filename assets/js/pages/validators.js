@@ -465,7 +465,7 @@ function columns(m) {
       tip: 'The node key that signs blocks, and the operator wallet that registered it',
       help: 'The validator\'s address (the node key that signs its blocks) and below it the operator wallet that registered it and receives its rewards. Both open the address page.',
       sortVal: (r) => r.id,
-      cell: (r) => `<span class="sc-addr">${addrLink(r.id, { short: true, withAvatar: false })}<span class="sc-roomy">${copyBtn(r.id)}${r.genesis ? ' <span class="badge neutral">genesis</span>' : ''}</span></span>
+      cell: (r) => `<span class="sc-addr">${addrLink(r.id, { short: true, withAvatar: false })}<span class="sc-roomy">${copyBtn(r.id)}</span></span>
         <div class="sc-sub">operator ${r.operator && !/^0x0{40}$/.test(r.operator) ? `<a class="hash link" href="/address/${esc(r.operator)}">${esc(short(r.operator))}</a>` : '-'}${window.__account && r.operator === window.__account ? ' <span class="badge ok">you</span>' : ''}</div>
         <div class="sc-sm-only">${statusBadge(r, m)}</div>`,
     },
@@ -478,7 +478,7 @@ function columns(m) {
     {
       key: 'status', label: 'Status',
       tip: 'Active, benched, jailed, pending, standby or leaving',
-      help: 'Active: in this epoch\'s set and taking turns. Benched: missed 3 turns this epoch, so it gets no more turns until the epoch ends (it still signs blocks). Jailed: left out of the set after a bad epoch, for one epoch or longer when it repeats; its stake stays. Pending: registered this epoch, joins at the next. Standby: registered but not in the set (below the minimum stake or outside the top by stake). Leaving: asked to exit at the epoch\'s end.',
+      help: 'Genesis marks a validator from the chain\'s genesis file. Active: in this epoch\'s set and taking turns. Benched: missed 3 turns this epoch, so it gets no more turns until the epoch ends (it still signs blocks). Jailed: left out of the set after a bad epoch, for one epoch or longer when it repeats; its stake stays. Pending: registered this epoch, joins at the next. Standby: registered but not in the set (below the minimum stake or outside the top by stake). Leaving: asked to exit at the epoch\'s end.',
       sortVal: (r) => STATUS_ORDER[statusKey(r)] ?? 9,
       better: 'low', menu: 'Status, active first',
       cell: (r) => statusBadge(r, m),
@@ -505,7 +505,7 @@ function columns(m) {
       cell: (r) => uptimeCell(r.up7),
     },
     {
-      key: 'up30', label: 'Uptime<br><span class="sc-unit">30 days</span>', plain: 'Uptime over 30 days', num: true,
+      key: 'up30', label: 'Uptime<br><span class="sc-unit">30 days</span>', plain: 'Uptime over 30 days', num: true, mid: true,
       tip: 'Own turns proposed over the last 30 days',
       help: 'The same over the last 30 days.',
       sortVal: (r) => ratio(r.up30),
@@ -523,7 +523,7 @@ function columns(m) {
   ];
   if (m.nodeCountsWaits) {
     cols.push({
-      key: 'waits', label: 'Backup<br><span class="sc-unit">waits</span>', plain: 'Backup waits this epoch', num: true, better: 'low',
+      key: 'waits', label: 'Backup<br><span class="sc-unit">waits</span>', plain: 'Backup waits this epoch', num: true, better: 'low', mid: true,
       tip: 'Times this epoch it was the backup for another validator\'s missed turn and waited',
       help: 'Times this epoch the validator was the backup leader for another validator\'s missed turn and waited instead of proposing. The rules allow it (a backup waits while it cannot confirm the height) and it does not count against it. Counted by the node that answered, from the blocks it applied since it started; not part of the chain\'s state.',
       sortVal: (r) => (r.inSet ? r.waits : null),
@@ -532,7 +532,7 @@ function columns(m) {
   }
   cols.push(
     {
-      key: 'days', label: 'Days with<br><span class="sc-unit">blocks</span>', plain: 'Days with blocks (30 days)', num: true,
+      key: 'days', label: 'Days with<br><span class="sc-unit">blocks</span>', plain: 'Days with blocks (30 days)', num: true, mid: true,
       tip: 'UTC days in the last 30 on which it proposed at least one block',
       help: 'UTC days in the last 30 on which the validator proposed at least one block, from the days the explorer recorded.',
       sortVal: (r) => r.days30,
@@ -548,15 +548,16 @@ function columns(m) {
     },
     {
       key: 'details', label: '<span class="sc-sr">Details</span>', sm: true,
-      help: 'Details opens the validator\'s record: uptime per epoch and per day, its recent missed turns and the blocks it covered for others, stake, commission and jail history.',
-      cell: (r) => `<button type="button" class="btn sc-more" data-detail="${r.id}" aria-expanded="false" aria-controls="scd-${r.id}" aria-label="Details of ${short(r.id)}">${icon('chevron', 13)}<span class="sc-more-t">Details</span></button>`,
+      help: 'The arrow at the end of each row opens the validator\'s record: uptime per epoch and per day, its recent missed turns and the blocks it covered for others, stake, commission and jail history.',
+      cell: (r) => `<button type="button" class="btn sc-more" data-detail="${r.id}" aria-expanded="false" aria-controls="scd-${r.id}" aria-label="Details of ${short(r.id)}" title="Details">${icon('chevron', 14)}</button>`,
     },
   );
   return cols;
 }
 
 const mainUptime = (r) => (r.up7 && r.up7.turns ? r.up7 : r.upE && r.upE.turns ? r.upE : null);
-const colClass = (c) => [c.num ? 'num' : '', c.phone ? 'sc-phone' : c.sm ? '' : 'sc-wide'].filter(Boolean).join(' ');
+// sc-wide: hidden on phones; sc-mid: hidden on small laptops too (the details view has them).
+const colClass = (c) => [c.num ? 'num' : '', c.phone ? 'sc-phone' : c.sm ? '' : 'sc-wide', c.mid ? 'sc-mid' : ''].filter(Boolean).join(' ');
 
 const STATUS_ORDER = { active: 0, benched: 1, pending: 2, standby: 3, exiting: 4, jailed: 5 };
 function statusKey(r) {
@@ -564,6 +565,9 @@ function statusKey(r) {
   return r.status;
 }
 function statusBadge(r, m) {
+  return statusOnly(r, m) + (r.genesis ? '<div class="sc-sub">genesis</div>' : '');
+}
+function statusOnly(r, m) {
   const k = statusKey(r);
   if (k === 'benched') return '<span class="badge warn" title="Missed 3 turns this epoch: no more turns until the epoch ends (still signs blocks)">benched</span>';
   if (k === 'active') return '<span class="badge ok">active</span>';
@@ -628,7 +632,11 @@ function detailHtml(r, m, d) {
   const turnRows = [
     ['This epoch', epochThis],
     ['Previous epoch', r.upPrev && r.upPrev.turns ? `${pct(r.upPrev)} (${fmtNum(r.upPrev.own)} of ${fmtNum(r.upPrev.turns)})` : '-'],
+    ['7 days', r.up7 && r.up7.turns ? `${pct(r.up7)} (${fmtNum(r.up7.own)} of ${fmtNum(r.up7.turns)})` : '-'],
+    ['30 days', r.up30 && r.up30.turns ? `${pct(r.up30)} (${fmtNum(r.up30.own)} of ${fmtNum(r.up30.turns)})` : '-'],
+    ['Days with blocks (30 days)', r.days30 == null ? '-' : fmtNum(r.days30)],
     ['Missed this epoch', `${fmtNum(r.missedSlots)} (chain counter)`],
+    ...(r.waits == null ? [] : [['Backup waits this epoch', fmtNum(r.waits)]]),
     ['Covered this epoch', r.upE && !r.upE.approx ? `${fmtNum(r.upE.covered)} blocks for others` : '-'],
   ];
   let hist = '';
