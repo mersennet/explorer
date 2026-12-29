@@ -350,6 +350,7 @@ async function rewindTo(fork) {
             return false;
         }
         await uncountAddresses(client, fork);
+        await unscoreTurns(client, fork);
         const t = await client.query('DELETE FROM token_transfers WHERE block_number >= $1', [fork]);
         const x = await client.query('DELETE FROM transactions WHERE block_number >= $1', [fork]);
         const b = await client.query('DELETE FROM blocks WHERE number >= $1', [fork]);
@@ -484,6 +485,394 @@ async function refreshAddressStats() {
     }
 }
 
+// ─── Validators: leader turns ────────────────────────────────────────────────
+// Who was meant to propose each block, worked out from the blocks the way the node
+// does it, so the explorer can show each validator's uptime: the share of its own
+// turns in which it proposed. A block carries its proposer but not the round it was
+// proposed at, so the round is found as the node finds it (node: engine.rs
+// leader_rotation, leader_for_height, record_leader_slots; staking.rs is_benched):
+//
+//   * the leader of height h at round r is rotation[(h + r) % len], where the rotation
+//     is the epoch's consensus set in address order, minus the validators benched for
+//     the rest of the epoch (>= 3 missed slots and missed * 10 >= proposed), never empty;
+//   * the proposer took the height at the smallest round it leads; the leaders of the
+//     rounds before it did not propose. The round-0 leader is the one whose own turn it
+//     was; the later ones are backup leaders that waited;
+//   * the counters behind benching reset at each epoch's first block. Every leader before
+//     the proposer is charged a missed slot; a chain may charge only the round-0 leader
+//     from some height (ownOnlyHeightOf: none on this chain).
+//
+// The set of an epoch is not in the blocks and the node only reports the current one
+// (`mersennet_validatorSet`), so it is recorded while the node is in that epoch: an epoch
+// the indexer did not see live has no turns (its blocks still count as proposed). The
+// result is checked against the node's own counters for the current epoch
+// (`proposedSlots`, `missedSlots`); the outcome is served with the numbers.
+//
+// Branch switches: turns are stored per block and taken down with the blocks; the
+// per-epoch and per-day sums of the epochs and days touched are worked out again.
+const BENCH_MISSES = 3;               // staking.rs BENCH_MISSES
+const MAX_LEADER_ROUND_WINDOW = 32;   // engine.rs MAX_LEADER_ROUND_WINDOW
+const TURNS_KEY = 'turns_block';      // the last block whose turn is stored
+const TURNS_CHECK_KEY = 'turns_check';
+const TURNS_CHECK_MS = parseInt(process.env.TURNS_CHECK_MS) || 60_000;
+// Per-block turns are kept this many blocks (35 days at 2 s); the per-epoch and per-day
+// sums are kept for good.
+const TURNS_KEEP_BLOCKS = parseInt(process.env.TURNS_KEEP_BLOCKS) || 35 * 43_200;
+
+// From which height the chain charges a missed slot to the round-0 leader only, read from
+// the node's validator-set parameters (0: never, every leader before the proposer is charged).
+const ownOnlyHeightOf = (_params) => 0;
+
+const isBenched = (st, a) => {
+    const m = st.missed.get(a) || 0;
+    return m >= BENCH_MISSES && m * 10 >= (st.proposed.get(a) || 0);
+};
+/** Counters of one epoch so far (both start at 0 at the epoch's first block). */
+function newTurnState() { return { missed: new Map(), proposed: new Map() }; }
+const bump = (map, a) => map.set(a, (map.get(a) || 0) + 1);
+
+/** The rotation the node uses for height `h` of an epoch with consensus set `set` (sorted). */
+function leaderRotation(set, st, h, benchHeight) {
+    if (!(benchHeight > 0) || h < benchHeight || set.length <= 1) return set;
+    const kept = set.filter((a) => !isBenched(st, a));
+    return kept.length ? kept : set;
+}
+
+/**
+ * The turn of block `h`, proposed by `proposer`, with the epoch's counters `st` as they stood
+ * after block h-1; updates `st` as the node does. Returns { leader, round, waited }: the round-0
+ * leader, the round the proposer took the height at (-1 when it leads none within the window),
+ * and the backup leaders of rounds 1.. before it (they waited, or the window ran out).
+ */
+function leaderTurn(set, st, h, proposer, { benchHeight = 0, ownOnlyFrom = 0 } = {}) {
+    const rot = leaderRotation(set, st, h, benchHeight);
+    const before = [];
+    let round = -1;
+    for (let r = 0; r < MAX_LEADER_ROUND_WINDOW; r++) {
+        const l = rot[(h + r) % rot.length];
+        if (l === proposer) { round = r; break; }
+        before.push(l);
+    }
+    countTurn(st, h, proposer, before, ownOnlyFrom);
+    return { leader: rot[h % rot.length], round, waited: before.slice(1) };
+}
+
+/** The node's counters for one block (record_slots). `before`: the leaders before the proposer. */
+function countTurn(st, h, proposer, before, ownOnlyFrom) {
+    const charged = ownOnlyFrom > 0 && h >= ownOnlyFrom ? before.slice(0, 1) : before;
+    for (const a of charged) bump(st.missed, a);
+    bump(st.proposed, proposer);
+}
+
+/** Counters again from stored turns (rows ordered by number). */
+function countStoredTurns(st, rows, ownOnlyFrom) {
+    for (const r of rows) {
+        const before = Number(r.round) === 0 ? [] : [r.leader, ...(r.waited || [])];
+        countTurn(st, Number(r.number), r.proposer, before, ownOnlyFrom);
+    }
+    return st;
+}
+
+async function epochSet(epoch) {
+    const r = await pool.query('SELECT * FROM validator_epoch_sets WHERE epoch = $1', [epoch]);
+    return r.rows[0] || null;
+}
+
+// The node's open validator set (null without one), and the set of the epoch it is in,
+// recorded once.
+async function readNodeSet() {
+    const v = await rpc('mersennet_validatorSet');
+    return v && v.active && v.params ? v : null;
+}
+async function recordEpochSet(v) {
+    const eb = Number(v.params.epochBlocks) || 0;
+    const epoch = Number(v.epoch), height = Number(v.height);
+    const set = [...new Set((v.consensusValidators || v.activeSet || []).map((a) => String(a).toLowerCase()))].sort();
+    if (!eb || !set.length || Math.floor(height / eb) !== epoch) return;
+    const first = Math.max(epoch * eb, Number(v.params.activationHeight) || 0);
+    await pool.query(
+        `INSERT INTO validator_epoch_sets (epoch, first_block, epoch_blocks, validators, bench_height, own_only_from, seen_height)
+         VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (epoch) DO NOTHING`,
+        [epoch, first, eb, set, Number(v.params.benchHeight) || 0, ownOnlyHeightOf(v.params), height]);
+}
+
+// Sums of stored turns: one block's turn counts for its round-0 leader (a turn, proposed or
+// missed), for its proposer (a block; "covered" when it was another validator's turn) and for
+// each backup leader that waited.
+const TURN_PARTS = `
+    SELECT epoch, ts, leader AS address, 1 AS turns, (round = 0)::int AS own, (round <> 0)::int AS missed, 0 AS covered, 0 AS waits, 0 AS blocks FROM vs
+    UNION ALL SELECT epoch, ts, proposer, 0, 0, 0, (round <> 0)::int, 0, 1 FROM vs
+    UNION ALL SELECT epoch, ts, w, 0, 0, 0, 0, 1, 0 FROM vs, unnest(waited) AS w`;
+const EPOCH_SUMS = (where) => `WITH vs AS (SELECT * FROM validator_slots WHERE ${where})
+    SELECT epoch, address, sum(turns)::int AS turns, sum(own)::int AS own, sum(missed)::int AS missed,
+           sum(covered)::int AS covered, sum(waits)::int AS waits, sum(blocks)::int AS blocks
+      FROM (${TURN_PARTS}) u GROUP BY epoch, address`;
+const DAY_SUMS = (where) => `WITH vs AS (SELECT * FROM validator_slots WHERE ${where})
+    SELECT (to_timestamp(ts) AT TIME ZONE 'UTC')::date AS day, address, sum(turns)::int AS turns, sum(own)::int AS own,
+           sum(blocks)::int AS blocks
+      FROM (${TURN_PARTS}) u GROUP BY 1, address`;
+const ADD = (cols) => cols.map((c) => `${c} = t.${c} + EXCLUDED.${c}`).join(', ');
+
+async function addTurnSums(client, from, to) {
+    const range = 'number BETWEEN $1 AND $2';
+    await client.query(`INSERT INTO validator_epochs AS t (epoch, address, turns, own, missed, covered, waits, blocks) ${EPOCH_SUMS(range)}
+        ON CONFLICT (epoch, address) DO UPDATE SET ${ADD(['turns', 'own', 'missed', 'covered', 'waits', 'blocks'])}`, [from, to]);
+    await client.query(`INSERT INTO validator_days AS t (day, address, turns, own, blocks) ${DAY_SUMS(range)}
+        ON CONFLICT (day, address) DO UPDATE SET ${ADD(['turns', 'own', 'blocks'])}`, [from, to]);
+    await client.query(`UPDATE validator_epoch_sets s SET scored_to = GREATEST(COALESCE(s.scored_to, 0), x.hi),
+            start_ts = COALESCE(s.start_ts, x.lo_ts), end_ts = GREATEST(COALESCE(s.end_ts, 0), x.hi_ts)
+        FROM (SELECT epoch, max(number) AS hi, min(ts) AS lo_ts, max(ts) AS hi_ts FROM validator_slots
+               WHERE number BETWEEN $1 AND $2 GROUP BY epoch) x WHERE s.epoch = x.epoch`, [from, to]);
+}
+
+// Blocks from `fork` are about to be deleted (same database transaction): their turns go,
+// the sums of their epochs and days are worked out again from the turns left, and a set
+// recorded for an epoch that starts in the abandoned blocks is forgotten (it is recorded
+// again while the node is in that epoch).
+async function unscoreTurns(client, fork) {
+    const kept = (await client.query('SELECT value FROM indexer_state WHERE key = $1 FOR UPDATE', [TURNS_KEY])).rows[0];
+    if (!kept) return; // nothing scored yet
+    const cursor = parseInt(kept.value);
+    const first = (await client.query('SELECT epoch, ts FROM validator_slots WHERE number >= $1 ORDER BY number LIMIT 1', [fork])).rows[0];
+    if (first) {
+        // The UTC day of the first block taken down, as text and as its first second.
+        const { day, dayStart } = (await client.query(`SELECT to_char(d, 'YYYY-MM-DD') AS day, extract(epoch from d)::bigint AS "dayStart"
+            FROM (SELECT (to_timestamp($1::bigint) AT TIME ZONE 'UTC')::date AS d) x`, [first.ts])).rows[0];
+        await client.query('DELETE FROM validator_slots WHERE number >= $1', [fork]);
+        await client.query('DELETE FROM validator_epochs WHERE epoch >= $1', [first.epoch]);
+        await client.query(`INSERT INTO validator_epochs (epoch, address, turns, own, missed, covered, waits, blocks) ${EPOCH_SUMS('epoch >= $1')}`, [first.epoch]);
+        await client.query('DELETE FROM validator_days WHERE day >= $1::date', [day]);
+        await client.query(`INSERT INTO validator_days (day, address, turns, own, blocks) ${DAY_SUMS('ts >= $1')}`, [dayStart]);
+        await client.query(`UPDATE validator_epoch_sets s SET scored_to = x.hi, end_ts = x.hi_ts
+            FROM (SELECT epoch, max(number) AS hi, max(ts) AS hi_ts FROM validator_slots WHERE epoch >= $1 GROUP BY epoch) x
+            WHERE s.epoch = x.epoch`, [first.epoch]);
+        await client.query(`UPDATE validator_epoch_sets SET scored_to = NULL, start_ts = NULL, end_ts = NULL
+            WHERE epoch >= $1 AND NOT EXISTS (SELECT 1 FROM validator_slots v WHERE v.epoch = validator_epoch_sets.epoch)`, [first.epoch]);
+    }
+    await client.query('DELETE FROM validator_epoch_sets WHERE first_block >= $1', [fork]);
+    if (cursor >= fork) await client.query('UPDATE indexer_state SET value = $2, updated_at = NOW() WHERE key = $1', [TURNS_KEY, String(fork - 1)]);
+}
+
+// Stores the turns of the indexed blocks not scored yet, an epoch at a time.
+async function scoreTurns() {
+    let cursor = parseInt(await getState(TURNS_KEY));
+    if (!(cursor >= 0)) {
+        const r = (await pool.query('SELECT min(first_block) AS b FROM validator_epoch_sets')).rows[0];
+        if (r.b == null) return;
+        cursor = Number(r.b) - 1;
+    }
+    while (cursor < indexedBlock) {
+        const from = cursor + 1;
+        const any = (await pool.query('SELECT epoch_blocks FROM validator_epoch_sets ORDER BY epoch DESC LIMIT 1')).rows[0];
+        if (!any) return;
+        const eb = Number(any.epoch_blocks);
+        const epoch = Math.floor(from / eb);
+        const set = await epochSet(epoch);
+        if (!set || from < Number(set.first_block)) {
+            // No set for this epoch (not seen live) or before the open set: skip to the next
+            // epoch that has one; the newest epoch waits for its set.
+            const next = (await pool.query('SELECT min(first_block) AS b FROM validator_epoch_sets WHERE first_block >= $1', [from])).rows[0].b;
+            if (next == null) return;
+            cursor = Math.min(Number(next), indexedBlock + 1) - 1;
+            await setState(TURNS_KEY, cursor);
+            continue;
+        }
+        const to = Math.min(indexedBlock, (epoch + 1) * eb - 1, from + 1999);
+        const params = { benchHeight: Number(set.bench_height), ownOnlyFrom: Number(set.own_only_from) };
+        const done = (await pool.query('SELECT number, leader, proposer, round, waited FROM validator_slots WHERE epoch = $1 AND number < $2 ORDER BY number', [epoch, from])).rows;
+        const st = countStoredTurns(newTurnState(), done, params.ownOnlyFrom);
+        const blocks = new Map((await pool.query('SELECT number, miner, timestamp FROM blocks WHERE number BETWEEN $1 AND $2', [from, to]))
+            .rows.map((b) => [Number(b.number), { miner: b.miner, ts: Number(b.timestamp) }]));
+        const rows = [];
+        for (let h = from; h <= to; h++) {
+            let b = blocks.get(h);
+            if (!b) { // a hole in the index: the node's block
+                const nb = await rpc('eth_getBlockByNumber', ['0x' + h.toString(16), false]).catch(() => null);
+                if (!nb) break;
+                b = { miner: String(nb.proposer || nb.miner || '').toLowerCase(), ts: hexToInt(nb.timestamp) };
+            }
+            const t = leaderTurn(set.validators, st, h, String(b.miner || '').toLowerCase(), params);
+            rows.push([h, epoch, b.ts, t.leader, String(b.miner || '').toLowerCase(), t.round, t.waited]);
+        }
+        if (!rows.length) return;
+        const last = rows[rows.length - 1][0];
+        const client = await pool.connect();
+        try {
+            await client.query('BEGIN');
+            await client.query(`INSERT INTO indexer_state (key, value) VALUES ($1, '-1') ON CONFLICT (key) DO NOTHING`, [TURNS_KEY]);
+            const now = (await client.query('SELECT value FROM indexer_state WHERE key = $1 FOR UPDATE', [TURNS_KEY])).rows[0].value;
+            if (parseInt(now) > cursor) { await client.query('ROLLBACK'); return; } // moved meanwhile
+            for (let i = 0; i < rows.length; i += 500) {
+                const part = rows.slice(i, i + 500);
+                const values = [], params2 = [];
+                part.forEach((r, j) => {
+                    values.push(`($${j * 7 + 1}, $${j * 7 + 2}, $${j * 7 + 3}, $${j * 7 + 4}, $${j * 7 + 5}, $${j * 7 + 6}, $${j * 7 + 7}::text[])`);
+                    params2.push(...r);
+                });
+                await client.query(`INSERT INTO validator_slots (number, epoch, ts, leader, proposer, round, waited) VALUES ${values.join(',')}
+                    ON CONFLICT (number) DO NOTHING`, params2);
+            }
+            await addTurnSums(client, from, last);
+            await client.query('UPDATE indexer_state SET value = $2, updated_at = NOW() WHERE key = $1', [TURNS_KEY, String(last)]);
+            await client.query('COMMIT');
+        } catch (e) {
+            await client.query('ROLLBACK').catch(() => {});
+            throw e;
+        } finally {
+            client.release();
+        }
+        cursor = last;
+        if (last < to) return; // a block did not load: next cycle
+    }
+}
+
+// The explorer's counters against the node's for the epoch the node is in (`v`: its
+// mersennet_validatorSet answer). False when the turns are not stored up to the node's
+// height yet (asked again next cycle).
+async function checkTurns(v) {
+    const H = Number(v.height), E = Number(v.epoch);
+    const cursor = parseInt(await getState(TURNS_KEY));
+    if (!(cursor >= H)) return false;
+    const set = await epochSet(E);
+    if (!set || H < Number(set.first_block)) return true;
+    const first = Number(set.first_block);
+    const rows = (await pool.query('SELECT number, leader, proposer, round, waited FROM validator_slots WHERE number BETWEEN $1 AND $2 ORDER BY number', [first, H])).rows;
+    const st = countStoredTurns(newTurnState(), rows, Number(set.own_only_from));
+    const byId = new Map((v.validators || []).map((x) => [String(x.identity).toLowerCase(), x]));
+    const nodeSet = [...new Set((v.consensusValidators || []).map((a) => String(a).toLowerCase()))].sort();
+    const differ = [];
+    for (const a of set.validators) {
+        const n = byId.get(a) || {};
+        const mine = { proposed: st.proposed.get(a) || 0, missed: st.missed.get(a) || 0 };
+        if (Number(n.proposedSlots) !== mine.proposed || Number(n.missedSlots) !== mine.missed) {
+            differ.push({ address: a, node: { proposed: n.proposedSlots ?? null, missed: n.missedSlots ?? null }, explorer: mine });
+        }
+    }
+    const result = {
+        height: H, epoch: E, at: new Date().toISOString(), validators: set.validators.length,
+        complete: rows.length === H - first + 1,
+        sameSet: nodeSet.join() === set.validators.join(),
+        differ: differ.slice(0, 60),
+    };
+    result.agree = result.complete && result.sameSet && differ.length === 0;
+    await setState(TURNS_CHECK_KEY, JSON.stringify(result));
+    if (!result.agree) {
+        await setState('turns_check_disagreed', JSON.stringify(result));
+        console.warn(`[turns] the node's slot counters at block ${H} differ from the explorer's for ${differ.length} validator(s)${result.complete ? '' : ' (turns missing)'}${result.sameSet ? '' : ' (another set)'}`);
+    }
+    return true;
+}
+
+let turnsCheckAt = 0;
+let turnsPrunedAt = 0;
+// Before an indexing cycle reads the head: the node's validator set when this round needs it
+// (no epoch recorded yet, the node in a newer epoch than the last recorded, or the check due),
+// asked first so that the cycle indexes at least up to the height the answer describes.
+async function turnsBefore() {
+    try {
+        const last = (await pool.query('SELECT epoch, epoch_blocks FROM validator_epoch_sets ORDER BY epoch DESC LIMIT 1')).rows[0];
+        const due = Date.now() - turnsCheckAt >= TURNS_CHECK_MS;
+        if (last && !due && Math.floor(chainHead / Number(last.epoch_blocks)) <= Number(last.epoch)) return null;
+        const v = await readNodeSet();
+        if (v) await recordEpochSet(v);
+        return v;
+    } catch (e) {
+        console.error('[turns]', e.message);
+        return null;
+    }
+}
+// After the cycle: the turns of the new blocks, the check when due, the pruning now and then.
+// Never stops the indexer.
+async function turnsAfter(v) {
+    try {
+        await scoreTurns();
+        if (v && Date.now() - turnsCheckAt >= TURNS_CHECK_MS) {
+            const done = await checkTurns(v);
+            // Not stored up to the node's height: next cycle when it is a block or two ahead
+            // (the head moved during the cycle), otherwise after the interval.
+            if (done || Number(v.height) - indexedBlock > 5) turnsCheckAt = Date.now();
+        }
+        if (Date.now() - turnsPrunedAt > 3600_000) {
+            turnsPrunedAt = Date.now();
+            const cursor = parseInt(await getState(TURNS_KEY));
+            if (cursor > TURNS_KEEP_BLOCKS) await pool.query('DELETE FROM validator_slots WHERE number < $1', [cursor - TURNS_KEEP_BLOCKS]);
+        }
+    } catch (e) {
+        console.error('[turns]', e.message);
+    }
+}
+
+// ── Turns for the API ──
+const W = ['turns', 'own', 'missed', 'covered', 'waits', 'blocks'];
+const sumCols = (alias, cond) => W.map((c) => `COALESCE(sum(${c}) FILTER (WHERE ${cond}), 0)::int AS ${alias}_${c}`).join(', ');
+const pick = (row, alias) => W.map((c) => row[`${alias}_${c}`]);
+let turnsCache = { at: 0, body: null };
+
+async function turnsSummary() {
+    if (turnsCache.body && Date.now() - turnsCache.at < 10_000) return turnsCache.body;
+    const sets = (await pool.query(`SELECT epoch::float8 AS epoch, first_block::float8 AS first_block, epoch_blocks, scored_to::float8 AS scored_to,
+            start_ts::float8 AS start_ts, end_ts::float8 AS end_ts FROM validator_epoch_sets WHERE scored_to IS NOT NULL ORDER BY epoch DESC LIMIT 800`)).rows;
+    const check = await getState(TURNS_CHECK_KEY);
+    const disagreed = await getState('turns_check_disagreed');
+    if (!sets.length) return { ready: false, check: check ? JSON.parse(check) : null };
+    const cur = sets[0];
+    const now = cur.end_ts; // chain time of the last block with a turn
+    const eb = cur.epoch_blocks;
+    const windowOf = async (secs) => {
+        const cut = now - secs;
+        const inWindow = sets.filter((s) => s.start_ts >= cut);
+        const firstBlock = (await pool.query('SELECT number::float8 AS n FROM blocks WHERE timestamp >= $1 ORDER BY timestamp LIMIT 1', [cut])).rows[0]?.n;
+        const firstEpoch = Math.floor((firstBlock ?? cur.first_block) / eb);
+        return { from: inWindow.length ? inWindow[inWindow.length - 1].epoch : cur.epoch, epochs: inWindow.length, epochsInWindow: cur.epoch - firstEpoch + 1 };
+    };
+    const [d7, d30] = [await windowOf(7 * 86400), await windowOf(30 * 86400)];
+    const low = Math.min(d7.from, d30.from, cur.epoch - 1);
+    const sums = (await pool.query(`SELECT address, ${sumCols('e', 'epoch = $1')}, ${sumCols('p', 'epoch = $1 - 1')},
+            ${sumCols('w7', 'epoch >= $2')}, ${sumCols('w30', 'epoch >= $3')}
+        FROM validator_epochs WHERE epoch >= $4 GROUP BY address`, [cur.epoch, d7.from, d30.from, low])).rows;
+    const days = (await pool.query(`SELECT address, count(*) FILTER (WHERE blocks > 0)::int AS with_blocks
+        FROM validator_days WHERE day > (to_timestamp($1) AT TIME ZONE 'UTC')::date - 30 GROUP BY address`, [now])).rows;
+    const trendEpochs = sets.slice(0, 24).map((s) => s.epoch).reverse();
+    const trend = (await pool.query('SELECT epoch::float8 AS epoch, address, turns, own FROM validator_epochs WHERE epoch >= $1',
+        [trendEpochs[0]])).rows;
+    const out = new Map();
+    const entry = (a) => { if (!out.has(a)) out.set(a, { address: a, trend: trendEpochs.map(() => null), days30: 0 }); return out.get(a); };
+    for (const r of sums) Object.assign(entry(r.address), { epoch: pick(r, 'e'), previous: pick(r, 'p'), d7: pick(r, 'w7'), d30: pick(r, 'w30') });
+    for (const r of days) entry(r.address).days30 = r.with_blocks;
+    const at = new Map(trendEpochs.map((e, i) => [e, i]));
+    for (const r of trend) if (at.has(r.epoch)) entry(r.address).trend[at.get(r.epoch)] = [r.own, r.turns];
+    const body = {
+        ready: true,
+        fields: W,
+        epochBlocks: eb,
+        scoredTo: cur.scored_to,
+        scoredAt: now,
+        epoch: { number: cur.epoch, firstBlock: cur.first_block, startTs: cur.start_ts },
+        since: { epoch: sets[sets.length - 1].epoch, block: sets[sets.length - 1].first_block, ts: sets[sets.length - 1].start_ts },
+        windows: { d7, d30 },
+        trendEpochs,
+        check: check ? JSON.parse(check) : null,
+        lastDisagreement: disagreed ? JSON.parse(disagreed) : null,
+        validators: [...out.values()],
+    };
+    turnsCache = { at: Date.now(), body };
+    return body;
+}
+
+async function turnsOf(addr) {
+    const [epochs, days, missed, covered] = await Promise.all([
+        pool.query(`SELECT e.epoch::float8 AS epoch, e.turns, e.own, e.missed, e.covered, e.waits, e.blocks,
+                s.first_block::float8 AS first_block, s.scored_to::float8 AS last_block, s.start_ts::float8 AS start_ts
+            FROM validator_epochs e JOIN validator_epoch_sets s USING (epoch) WHERE e.address = $1 ORDER BY e.epoch DESC LIMIT 48`, [addr]),
+        pool.query(`SELECT to_char(day, 'YYYY-MM-DD') AS day, turns, own, blocks FROM validator_days WHERE address = $1 ORDER BY day DESC LIMIT 30`, [addr]),
+        pool.query(`SELECT number::float8 AS number, ts::float8 AS ts, round, proposer FROM validator_slots
+            WHERE leader = $1 AND round <> 0 ORDER BY number DESC LIMIT 20`, [addr]),
+        pool.query(`SELECT number::float8 AS number, ts::float8 AS ts, round, leader FROM validator_slots
+            WHERE proposer = $1 AND round <> 0 ORDER BY number DESC LIMIT 10`, [addr]),
+    ]);
+    return { address: addr, epochs: epochs.rows, days: days.rows, missed: missed.rows, covered: covered.rows };
+}
+
 // ─── One range of blocks ─────────────────────────────────────────────────────
 // Blocks with their transactions, receipts and token transfers. Throws when the node
 // did not answer for any part of it; a block the node says it does not have (pruned,
@@ -552,6 +941,7 @@ async function indexChain() {
 
     try {
         if (!await onOurChain()) { indexing = false; return; }
+        const nodeSet = await turnsBefore();
         const latestHex = await rpc('eth_blockNumber');
         const latest = hexToInt(latestHex);
         chainHead = latest;
@@ -576,7 +966,7 @@ async function indexChain() {
             depthHalt.clear('the index agrees with the node again: going on');
         }
 
-        if (latest <= indexedBlock) { indexing = false; return; }
+        if (latest <= indexedBlock) { await turnsAfter(nodeSet); indexing = false; return; }
 
         const startBlock = indexedBlock + 1;
         const total = latest - startBlock + 1;
@@ -659,6 +1049,7 @@ async function indexChain() {
         // ~3 s, and that Postgres also serves the trade API.
         const elapsed = ((Date.now() - t0) / 1000).toFixed(1);
         console.log(`[indexer] Sync done in ${elapsed}s — +${cycleTxs} txs, +${cycleTransfers} transfers (to block ${indexedBlock})`);
+        await turnsAfter(nodeSet);
 
     } catch (e) {
         console.error('[indexer] Error:', e.message);
@@ -1183,6 +1574,15 @@ const server = http.createServer(async (req, res) => {
             return sendJSON(res, 200, { stats: data.rows });
         }
 
+        // ── Validators: leader turns (uptime) ─────────
+        if (path === '/api/validators/turns') {
+            return sendJSON(res, 200, await turnsSummary());
+        }
+        const turnsMatch = path.match(/^\/api\/validators\/(0x[a-fA-F0-9]{40})\/turns$/);
+        if (turnsMatch) {
+            return sendJSON(res, 200, await turnsOf(turnsMatch[1].toLowerCase()));
+        }
+
         // ── Miner / Validator stats ───────────────────
         if (path === '/api/miner-stats') {
             const data = await pool.query(`
@@ -1283,6 +1683,53 @@ CREATE INDEX IF NOT EXISTS idx_tt_token           ON token_transfers (token_addr
 CREATE INDEX IF NOT EXISTS idx_tt_from            ON token_transfers (from_addr);
 CREATE INDEX IF NOT EXISTS idx_tt_to              ON token_transfers (to_addr);
 CREATE INDEX IF NOT EXISTS idx_tt_block           ON token_transfers (block_number DESC);
+-- Validators' leader turns (see "Validators: leader turns"): the consensus set of each epoch
+-- seen live, the turn of each block, and sums per epoch and per UTC day.
+CREATE TABLE IF NOT EXISTS validator_epoch_sets (
+    epoch          bigint PRIMARY KEY,
+    first_block    bigint NOT NULL,
+    epoch_blocks   int    NOT NULL,
+    validators     text[] NOT NULL,
+    bench_height   bigint NOT NULL DEFAULT 0,
+    own_only_from  bigint NOT NULL DEFAULT 0,
+    seen_height    bigint NOT NULL,
+    seen_at        timestamptz DEFAULT now(),
+    scored_to      bigint,
+    start_ts       bigint,
+    end_ts         bigint
+);
+CREATE TABLE IF NOT EXISTS validator_slots (
+    number    bigint PRIMARY KEY,
+    epoch     bigint NOT NULL,
+    ts        bigint NOT NULL,
+    leader    text   NOT NULL,
+    proposer  text   NOT NULL,
+    round     int    NOT NULL,
+    waited    text[] NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS idx_vslots_epoch       ON validator_slots (epoch);
+CREATE INDEX IF NOT EXISTS idx_vslots_ts          ON validator_slots (ts);
+CREATE INDEX IF NOT EXISTS idx_vslots_missed      ON validator_slots (leader, number DESC) WHERE round <> 0;
+CREATE INDEX IF NOT EXISTS idx_vslots_covered     ON validator_slots (proposer, number DESC) WHERE round <> 0;
+CREATE TABLE IF NOT EXISTS validator_epochs (
+    epoch    bigint NOT NULL,
+    address  text   NOT NULL,
+    turns    int    NOT NULL DEFAULT 0,
+    own      int    NOT NULL DEFAULT 0,
+    missed   int    NOT NULL DEFAULT 0,
+    covered  int    NOT NULL DEFAULT 0,
+    waits    int    NOT NULL DEFAULT 0,
+    blocks   int    NOT NULL DEFAULT 0,
+    PRIMARY KEY (epoch, address)
+);
+CREATE TABLE IF NOT EXISTS validator_days (
+    day      date   NOT NULL,
+    address  text   NOT NULL,
+    turns    int    NOT NULL DEFAULT 0,
+    own      int    NOT NULL DEFAULT 0,
+    blocks   int    NOT NULL DEFAULT 0,
+    PRIMARY KEY (day, address)
+);
 `;
 
 async function initSchema() {
@@ -1333,5 +1780,5 @@ if (require.main === module) {
     start();
 } else {
     // Tests (test/reorg.test.js) drive one indexing cycle at a time.
-    module.exports = { initSchema, indexChain, refreshAddressStats, topAddresses, fillGaps, pool, getState };
+    module.exports = { initSchema, indexChain, refreshAddressStats, topAddresses, fillGaps, pool, getState, leaderTurn, newTurnState, countStoredTurns, turnsSummary, turnsOf };
 }

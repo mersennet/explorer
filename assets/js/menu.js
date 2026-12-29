@@ -19,9 +19,14 @@ export function menuHtml() {
   </aside>`;
 }
 
+// A record under a page (/validators/<address>) marks that page's item. The shared menu's
+// `also` prefixes do the same for other pages; this one is the explorer's own.
+const RECORDS_UNDER = ['/validators'];
+const pageOf = (path) => RECORDS_UNDER.find((p) => path.startsWith(`${p}/`)) || path;
+
 /** Mark the open page and show its group. The router calls it on every navigation. */
 export function updateMenu() {
-  const here = currentItem(EXPLORER, location.pathname);
+  const here = currentItem(EXPLORER, pageOf(location.pathname));
   const folds = readFolds(document.cookie);
   document.querySelectorAll('.sm-group').forEach((g) => {
     const open = isOpen(folds, g.dataset.group, here && here.group);
