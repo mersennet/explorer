@@ -721,9 +721,10 @@ async function fetchSwitches() {
 function switchLine(groups) {
   if (!groups || !groups.length) return '';
   const fmt = (g) => {
-    const when = fmtUtcShort(g.etaAt);
-    const y = new Date(g.etaAt).getUTCFullYear();
-    return `<span class="mono" style="color:var(--text)">block ${fmtNum(g.height)}</span> <span class="badge warn">${fmtEta(g.etaSec)}, ${when} ${y} UTC</span> <span style="color:var(--text-3)">${esc(g.labels.join(', '))}</span>`;
+    // "Sun 3 Jan, 11:40" with the year after the date: "Sun 3 Jan 2027, 11:40 UTC".
+    const [day, time] = fmtUtcShort(g.etaAt).split(', ');
+    const when = time ? `${day} ${new Date(g.etaAt).getUTCFullYear()}, ${time}` : day;
+    return `<span class="mono" style="color:var(--text)">block ${fmtNum(g.height)}</span> <span class="badge warn">${fmtEta(g.etaSec)}, ${when} UTC</span> <span style="color:var(--text-3)">${esc(g.labels.join(', '))}</span>`;
   };
   const spb = groups.blockTimeSec ? ` <span style="color:var(--text-3);font-weight:400">(estimated at ${groups.blockTimeSec.toFixed(2)} s per block)</span>` : '';
   return `<div style="margin-top:8px;display:flex;flex-direction:column;gap:4px" id="switchSchedule"><b style="color:var(--text)">Upcoming protocol upgrade${groups.length > 1 ? 's' : ''}${spb}</b> ${groups.map((g) => `<div>${fmt(g)}</div>`).join('')}<span style="color:var(--text-3)">Validators run the current release before each height; ${esc(traderNote(groups.flatMap((g) => g.keys)))}. <a href="/upgrades">Completed upgrades and how close the estimates were</a></span></div>`;
