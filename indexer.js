@@ -498,9 +498,9 @@ async function refreshAddressStats() {
 //   * the proposer took the height at the smallest round it leads; the leaders of the
 //     rounds before it did not propose. The round-0 leader is the one whose own turn it
 //     was; the later ones are backup leaders that waited;
-//   * the counters behind benching reset at each epoch's first block. Before
-//     `primarySlotMissesHeight` every leader before the proposer is charged a missed
-//     slot, from it only the round-0 leader (chains without the setting: always all).
+//   * the counters behind benching reset at each epoch's first block. Every leader before
+//     the proposer is charged a missed slot; a chain may charge only the round-0 leader
+//     from some height (ownOnlyHeightOf: none on this chain).
 //
 // The set of an epoch is not in the blocks and the node only reports the current one
 // (`mersennet_validatorSet`), so it is recorded while the node is in that epoch: an epoch
@@ -518,6 +518,10 @@ const TURNS_CHECK_MS = parseInt(process.env.TURNS_CHECK_MS) || 60_000;
 // Per-block turns are kept this many blocks (35 days at 2 s); the per-epoch and per-day
 // sums are kept for good.
 const TURNS_KEEP_BLOCKS = parseInt(process.env.TURNS_KEEP_BLOCKS) || 35 * 43_200;
+
+// From which height the chain charges a missed slot to the round-0 leader only, read from
+// the node's validator-set parameters (0: never, every leader before the proposer is charged).
+const ownOnlyHeightOf = (_params) => 0;
 
 const isBenched = (st, a) => {
     const m = st.missed.get(a) || 0;
@@ -540,7 +544,7 @@ function leaderRotation(set, st, h, benchHeight) {
  * leader, the round the proposer took the height at (-1 when it leads none within the window),
  * and the backup leaders of rounds 1.. before it (they waited, or the window ran out).
  */
-function leaderTurn(set, st, h, proposer, { benchHeight = 0, primaryHeight = 0 } = {}) {
+function leaderTurn(set, st, h, proposer, { benchHeight = 0, ownOnlyFrom = 0 } = {}) {
     const rot = leaderRotation(set, st, h, benchHeight);
     const before = [];
     let round = -1;
@@ -549,22 +553,22 @@ function leaderTurn(set, st, h, proposer, { benchHeight = 0, primaryHeight = 0 }
         if (l === proposer) { round = r; break; }
         before.push(l);
     }
-    countTurn(st, h, proposer, before, primaryHeight);
+    countTurn(st, h, proposer, before, ownOnlyFrom);
     return { leader: rot[h % rot.length], round, waited: before.slice(1) };
 }
 
 /** The node's counters for one block (record_slots). `before`: the leaders before the proposer. */
-function countTurn(st, h, proposer, before, primaryHeight) {
-    const charged = primaryHeight > 0 && h >= primaryHeight ? before.slice(0, 1) : before;
+function countTurn(st, h, proposer, before, ownOnlyFrom) {
+    const charged = ownOnlyFrom > 0 && h >= ownOnlyFrom ? before.slice(0, 1) : before;
     for (const a of charged) bump(st.missed, a);
     bump(st.proposed, proposer);
 }
 
 /** Counters again from stored turns (rows ordered by number). */
-function countStoredTurns(st, rows, primaryHeight) {
+function countStoredTurns(st, rows, ownOnlyFrom) {
     for (const r of rows) {
         const before = Number(r.round) === 0 ? [] : [r.leader, ...(r.waited || [])];
-        countTurn(st, Number(r.number), r.proposer, before, primaryHeight);
+        countTurn(st, Number(r.number), r.proposer, before, ownOnlyFrom);
     }
     return st;
 }
@@ -587,9 +591,9 @@ async function recordEpochSet(v) {
     if (!eb || !set.length || Math.floor(height / eb) !== epoch) return;
     const first = Math.max(epoch * eb, Number(v.params.activationHeight) || 0);
     await pool.query(
-        `INSERT INTO validator_epoch_sets (epoch, first_block, epoch_blocks, validators, bench_height, primary_height, seen_height)
+        `INSERT INTO validator_epoch_sets (epoch, first_block, epoch_blocks, validators, bench_height, own_only_from, seen_height)
          VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (epoch) DO NOTHING`,
-        [epoch, first, eb, set, Number(v.params.benchHeight) || 0, Number(v.params.primarySlotMissesHeight) || 0, height]);
+        [epoch, first, eb, set, Number(v.params.benchHeight) || 0, ownOnlyHeightOf(v.params), height]);
 }
 
 // Sums of stored turns: one block's turn counts for its round-0 leader (a turn, proposed or
@@ -674,9 +678,9 @@ async function scoreTurns() {
             continue;
         }
         const to = Math.min(indexedBlock, (epoch + 1) * eb - 1, from + 1999);
-        const params = { benchHeight: Number(set.bench_height), primaryHeight: Number(set.primary_height) };
+        const params = { benchHeight: Number(set.bench_height), ownOnlyFrom: Number(set.own_only_from) };
         const done = (await pool.query('SELECT number, leader, proposer, round, waited FROM validator_slots WHERE epoch = $1 AND number < $2 ORDER BY number', [epoch, from])).rows;
-        const st = countStoredTurns(newTurnState(), done, params.primaryHeight);
+        const st = countStoredTurns(newTurnState(), done, params.ownOnlyFrom);
         const blocks = new Map((await pool.query('SELECT number, miner, timestamp FROM blocks WHERE number BETWEEN $1 AND $2', [from, to]))
             .rows.map((b) => [Number(b.number), { miner: b.miner, ts: Number(b.timestamp) }]));
         const rows = [];
@@ -733,22 +737,15 @@ async function checkTurns(v) {
     if (!set || H < Number(set.first_block)) return true;
     const first = Number(set.first_block);
     const rows = (await pool.query('SELECT number, leader, proposer, round, waited FROM validator_slots WHERE number BETWEEN $1 AND $2 ORDER BY number', [first, H])).rows;
-    const st = countStoredTurns(newTurnState(), rows, Number(set.primary_height));
-    const waits = new Map();
-    for (const r of rows) for (const w of r.waited || []) bump(waits, w);
+    const st = countStoredTurns(newTurnState(), rows, Number(set.own_only_from));
     const byId = new Map((v.validators || []).map((x) => [String(x.identity).toLowerCase(), x]));
     const nodeSet = [...new Set((v.consensusValidators || []).map((a) => String(a).toLowerCase()))].sort();
-    const differ = [], waitsDiffer = [];
-    let nodeCountsWaits = false;
+    const differ = [];
     for (const a of set.validators) {
         const n = byId.get(a) || {};
         const mine = { proposed: st.proposed.get(a) || 0, missed: st.missed.get(a) || 0 };
         if (Number(n.proposedSlots) !== mine.proposed || Number(n.missedSlots) !== mine.missed) {
             differ.push({ address: a, node: { proposed: n.proposedSlots ?? null, missed: n.missedSlots ?? null }, explorer: mine });
-        }
-        if (n.failoverMissedSlots !== undefined) {
-            nodeCountsWaits = true;
-            if (Number(n.failoverMissedSlots) !== (waits.get(a) || 0)) waitsDiffer.push({ address: a, node: Number(n.failoverMissedSlots), explorer: waits.get(a) || 0 });
         }
     }
     const result = {
@@ -756,9 +753,6 @@ async function checkTurns(v) {
         complete: rows.length === H - first + 1,
         sameSet: nodeSet.join() === set.validators.join(),
         differ: differ.slice(0, 60),
-        // The node counts backup waits from the blocks it applied since it started (not chain
-        // state): fewer than ours after a restart is not an error.
-        ...(nodeCountsWaits ? { backupWaitsDiffer: waitsDiffer.slice(0, 60) } : {}),
     };
     result.agree = result.complete && result.sameSet && differ.length === 0;
     await setState(TURNS_CHECK_KEY, JSON.stringify(result));
@@ -1697,7 +1691,7 @@ CREATE TABLE IF NOT EXISTS validator_epoch_sets (
     epoch_blocks   int    NOT NULL,
     validators     text[] NOT NULL,
     bench_height   bigint NOT NULL DEFAULT 0,
-    primary_height bigint NOT NULL DEFAULT 0,
+    own_only_from  bigint NOT NULL DEFAULT 0,
     seen_height    bigint NOT NULL,
     seen_at        timestamptz DEFAULT now(),
     scored_to      bigint,

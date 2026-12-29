@@ -188,12 +188,12 @@ export default async function validators(params = {}) {
     return rows.slice().sort((a, b) => {
       const x = col.sortVal(a), y = col.sortVal(b);
       // Nothing to compare (no turns, not seen) goes last in either direction.
-      if (x == null && y == null) return a.rank - b.rank;
+      if (x == null && y == null) return a.order - b.order;
       if (x == null) return 1;
       if (y == null) return -1;
       if (x < y) return -dir;
       if (x > y) return dir;
-      return a.rank - b.rank;
+      return a.order - b.order;
     });
   }
 
@@ -339,18 +339,19 @@ export default async function validators(params = {}) {
     if (meta) { meta.textContent = `${fmtNum(recent.list.length)} blocks`; meta.className = 'badge accent'; }
     if (!host) return;
     if (!recent.list.length) { host.innerHTML = '<div style="color:var(--text-3);font-size:var(--fs-sm)">No recent blocks sampled.</div>'; return; }
-    const set = model ? model.rows.filter((r) => r.inSet).sort((a, b) => a.rank - b.rank) : [];
+    const set = model ? model.rows.filter((r) => r.inSet).sort((a, b) => a.order - b.order) : [];
     const pos = new Map(set.map((r, i) => [r.id, i]));
     const n = set.length;
     const count = new Map();
     for (const b of recent.list) count.set(b.proposer, (count.get(b.proposer) || 0) + 1);
     const cells = recent.list.slice(0, STRIP).map((b) => {
       const i = pos.has(b.proposer) ? pos.get(b.proposer) : -1;
-      const lbl = i >= 0 ? `#${model.rows.find((r) => r.id === b.proposer).rank}` : '?';
-      return `<a class="prop-cell" href="/block/${b.num}" title="Block ${fmtNum(b.num)}, validator ${lbl}" style="--c:${i >= 0 ? hueFor(i, n) : 'var(--text-3)'}">${i >= 0 ? lbl : '·'}</a>`;
+      const r = i >= 0 ? set[i] : null;
+      const lbl = r && r.rank ? `#${r.rank}` : '·';
+      return `<a class="prop-cell" href="/block/${b.num}" title="Block ${fmtNum(b.num)}, validator ${r ? short(r.id) : 'not in the set'}" style="--c:${r ? hueFor(i, n) : 'var(--text-3)'}">${lbl}</a>`;
     }).join('');
     const legend = set.map((r, i) =>
-      `<span class="prop-leg"><span class="sw" style="background:${hueFor(i, n)}"></span>#${r.rank} ${addrLink(r.id, { short: true, withAvatar: false })} <span style="color:var(--text-3)">${fmtNum(count.get(r.id) || 0)}</span></span>`).join('');
+      `<span class="prop-leg"><span class="sw" style="background:${hueFor(i, n)}"></span>${r.rank ? `#${r.rank}` : '-'} ${addrLink(r.id, { short: true, withAvatar: false })} <span style="color:var(--text-3)">${fmtNum(count.get(r.id) || 0)}</span></span>`).join('');
     host.innerHTML = `<div class="prop-strip">${cells}</div><div class="prop-legend">${legend}</div>`;
   }
 }
@@ -362,9 +363,6 @@ function buildModel(vset, turns, builds, recent) {
   const t = turns && turns.ready ? turns : null;
   const byAddr = new Map(((t && t.validators) || []).map((x) => [x.address, x]));
   const sameEpoch = t && Number(t.epoch.number) === Number(vset.epoch);
-  const primary = Number(p.primarySlotMissesHeight || 0);
-  const ownOnly = primary > 0 && Number(vset.height) >= primary;
-  const nodeCountsWaits = vset.validators.some((v) => v.failoverMissedSlots !== undefined);
   const rows = vset.validators.map((v) => {
     const id = lower(v.identity);
     const x = byAddr.get(id);
@@ -390,7 +388,8 @@ function buildModel(vset, turns, builds, recent) {
       commissionBps: Number(v.commissionBps || 0),
       proposedSlots: Number(v.proposedSlots || 0),
       missedSlots: Number(v.missedSlots || 0),
-      waits: v.failoverMissedSlots === undefined ? null : Number(v.failoverMissedSlots),
+      // Backup waits this epoch, worked out from the blocks by the indexer.
+      waits: epochTurns ? epochTurns.waits : null,
       // This epoch from the indexer (own turns); without it, the node's counters (marked ≈).
       upE: epochTurns || (t && sameEpoch ? null : (nodeEpoch.turns ? { ...nodeEpoch, approx: true } : null)),
       upPrev: x ? unpack(x.previous) : null,
@@ -402,10 +401,13 @@ function buildModel(vset, turns, builds, recent) {
     };
   });
   // Rank: uptime over 7 days (this epoch when there is no 7-day record), then own turns
-  // proposed, then stake. Validators without turns follow, by stake.
+  // proposed, then stake. Only a validator with at least MIN_TURNS own turns in that window
+  // is ranked; those with fewer follow (marked), then those without turns, by stake.
+  const group = (r) => { const u = mainUptime(r); return !u ? 2 : u.turns >= MIN_TURNS ? 0 : 1; };
   rows.sort((a, b) => {
+    const ga = group(a), gb = group(b);
+    if (ga !== gb) return ga - gb;
     const ma = mainUptime(a), mb = mainUptime(b);
-    if (!!ma !== !!mb) return ma ? -1 : 1;
     if (ma && mb) {
       const d = ratio(mb) - ratio(ma);
       if (d) return d;
@@ -414,7 +416,11 @@ function buildModel(vset, turns, builds, recent) {
     if (a.voting !== b.voting) return a.voting > b.voting ? -1 : 1;
     return a.id < b.id ? -1 : 1;
   });
-  rows.forEach((r, i) => { r.rank = i + 1; });
+  let ranked = 0;
+  rows.forEach((r, i) => {
+    r.order = i + 1;                                  // position in the default order
+    r.rank = group(r) === 0 ? ++ranked : null;        // null: too few turns to rank
+  });
   const active = rows.filter((r) => r.inSet);
   const sum = (list, f) => list.reduce((acc, r) => acc + f(r), 0n);
   const sumTurns = (list, f) => {
@@ -429,8 +435,6 @@ function buildModel(vset, turns, builds, recent) {
     epoch: Number(vset.epoch),
     nextEpochAt: Number(vset.nextEpochAt || 0),
     epochBlocks: Number(p.epochBlocks || 1800),
-    ownOnly,
-    nodeCountsWaits,
     turns: turns || null,
     rows,
     activeCount: active.length,
@@ -455,10 +459,10 @@ function columns(m) {
   const cols = [
     {
       key: 'rank', label: '#', plain: 'Rank', sm: true, num: false,
-      tip: 'Position by uptime over 7 days, then own turns proposed, then stake',
-      help: 'Position in the scorecard: uptime over 7 days (this epoch while there is no 7-day record), then the number of own turns proposed, then stake. Validators without turns come last, by stake.',
-      sortVal: (r) => r.rank,
-      cell: (r) => `<span class="badge ${r.rank <= 3 && (r.up7 || r.upE) ? 'accent' : 'neutral'}">#${r.rank}</span>`,
+      tip: `Position by uptime over 7 days, then own turns proposed, then stake; at least ${MIN_TURNS} own turns to be ranked`,
+      help: `Position in the scorecard: uptime over 7 days (this epoch while there is no 7-day record), then the number of own turns proposed, then stake. A validator is ranked once it has at least ${MIN_TURNS} own turns in those 7 days; with fewer it is listed after the ranked ones and marked "too few turns to rank", so a few lucky turns cannot put it on top. Validators without turns come last, by stake.`,
+      sortVal: (r) => r.order,
+      cell: (r) => (r.rank ? `<span class="badge ${r.rank <= 3 ? 'accent' : 'neutral'}">#${r.rank}</span>` : '<span class="sc-dim" title="Too few turns to rank">-</span>'),
     },
     {
       key: 'validator', label: 'Validator', sm: true,
@@ -467,6 +471,7 @@ function columns(m) {
       sortVal: (r) => r.id,
       cell: (r) => `<span class="sc-addr">${addrLink(r.id, { short: true, withAvatar: false })}<span class="sc-roomy">${copyBtn(r.id)}</span></span>
         <div class="sc-sub">operator ${r.operator && !/^0x0{40}$/.test(r.operator) ? `<a class="hash link" href="/address/${esc(r.operator)}">${esc(short(r.operator))}</a>` : '-'}${window.__account && r.operator === window.__account ? ' <span class="badge ok">you</span>' : ''}</div>
+        ${r.rank ? '' : '<div class="sc-sub">too few turns to rank</div>'}
         <div class="sc-sm-only">${statusBadge(r, m)}</div>`,
     },
     {
@@ -513,19 +518,17 @@ function columns(m) {
     },
     {
       key: 'missed', label: 'Missed<br><span class="sc-unit">this epoch</span>', plain: 'Missed this epoch', num: true, better: 'low',
-      tip: m.ownOnly ? 'Own turns missed this epoch, as the chain counts them' : 'Turns missed this epoch (own and backup), as the chain counts them',
-      help: m.ownOnly
-        ? 'Turns missed this epoch as the chain itself counts them (missedSlots): only its own turns. Three misses bench a validator for the rest of the epoch; an epoch with more than a fifth of its turns missed (and at least 5 turns) jails it.'
-        : 'Turns missed this epoch as the chain itself counts them (missedSlots): on this chain both its own turns and backup turns where it did not step in. Three misses bench a validator for the rest of the epoch; an epoch with more than a fifth of its turns missed (and at least 5 turns) jails it.',
+      tip: 'Turns missed this epoch (own and backup), as the chain counts them',
+      help: 'Turns missed this epoch as the chain itself counts them (missedSlots): its own turns, and the backup turns where it did not propose before a later backup did. Three misses bench a validator for the rest of the epoch; an epoch with more than a fifth of its turns missed (and at least 5 turns) jails it.',
       sortVal: (r) => (r.inSet ? r.missedSlots : null),
       cell: (r) => (r.inSet ? `<span class="mono${r.missedSlots ? ' pct down' : ''}">${fmtNum(r.missedSlots)}</span>` : '<span class="sc-dim">-</span>'),
     },
   ];
-  if (m.nodeCountsWaits) {
+  if (m.turns && m.turns.ready) {
     cols.push({
       key: 'waits', label: 'Backup<br><span class="sc-unit">waits</span>', plain: 'Backup waits this epoch', num: true, better: 'low', mid: true,
-      tip: 'Times this epoch it was the backup for another validator\'s missed turn and waited',
-      help: 'Times this epoch the validator was the backup leader for another validator\'s missed turn and waited instead of proposing. The rules allow it (a backup waits while it cannot confirm the height) and it does not count against it. Counted by the node that answered, from the blocks it applied since it started; not part of the chain\'s state.',
+      tip: 'Times this epoch it was the backup for another validator\'s missed turn and a later backup proposed',
+      help: 'Times this epoch the validator was a backup leader for another validator\'s missed turn and a later backup proposed the block instead. Worked out from the blocks, like uptime. On this chain they also count in Missed.',
       sortVal: (r) => (r.inSet ? r.waits : null),
       cell: (r) => (r.inSet && r.waits != null ? `<span class="mono">${fmtNum(r.waits)}</span>` : '<span class="sc-dim">-</span>'),
     });
@@ -555,6 +558,7 @@ function columns(m) {
   return cols;
 }
 
+const MIN_TURNS = 20; // own turns in the ranking window before a validator is ranked
 const mainUptime = (r) => (r.up7 && r.up7.turns ? r.up7 : r.upE && r.upE.turns ? r.upE : null);
 // sc-wide: hidden on phones; sc-mid: hidden on small laptops too (the details view has them).
 const colClass = (c) => [c.num ? 'num' : '', c.phone ? 'sc-phone' : c.sm ? '' : 'sc-wide', c.mid ? 'sc-mid' : ''].filter(Boolean).join(' ');
