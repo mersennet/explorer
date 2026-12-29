@@ -532,7 +532,7 @@ function columns(m) {
   }
   cols.push(
     {
-      key: 'days', label: 'Days with<br><span class="sc-unit">blocks (30)</span>', plain: 'Days with blocks', num: true,
+      key: 'days', label: 'Days with<br><span class="sc-unit">blocks</span>', plain: 'Days with blocks (30 days)', num: true,
       tip: 'UTC days in the last 30 on which it proposed at least one block',
       help: 'UTC days in the last 30 on which the validator proposed at least one block, from the days the explorer recorded.',
       sortVal: (r) => r.days30,
