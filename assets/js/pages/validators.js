@@ -730,7 +730,7 @@ async function fetchSwitches() {
 function switchLine(groups) {
   if (!groups || !groups.length) return '';
   const fmt = (g) => {
-    // "Sun 3 Jan, 11:40" with the year after the date: "Sun 3 Jan 2027, 11:40 UTC".
+    // "Tue 29 Sep, 16:44" with the year after the date: "Tue 29 Sep 2026, 16:44 UTC".
     const [day, time] = fmtUtcShort(g.etaAt).split(', ');
     const when = time ? `${day} ${new Date(g.etaAt).getUTCFullYear()}, ${time}` : day;
     return `<span class="mono" style="color:var(--text)">block ${fmtNum(g.height)}</span> <span class="badge warn">${fmtEta(g.etaSec)}, ${when} UTC</span> <span style="color:var(--text-3)">${esc(g.labels.join(', '))}</span>`;
