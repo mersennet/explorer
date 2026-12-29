@@ -18,7 +18,7 @@ test('the index stays with its chain', async (t) => {
     process.env.STATS_CHUNK = '1000';
     const ix = require('../indexer');
     t.after(() => ix.pool.end());
-    await ix.pool.query('DROP TABLE IF EXISTS indexer_state, blocks, transactions, token_transfers, verified_contracts, address_stats');
+    await ix.pool.query('DROP TABLE IF EXISTS indexer_state, blocks, transactions, token_transfers, verified_contracts, address_stats, validator_epoch_sets, validator_slots, validator_epochs, validator_days');
     await ix.initSchema();
     const q = async (sql, p) => (await ix.pool.query(sql, p)).rows;
     const tip = async () => Number(await ix.getState('last_indexed_block'));

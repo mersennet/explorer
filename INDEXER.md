@@ -38,6 +38,23 @@ blocks but names no chain halts until a person records it, as the log line says:
 `INSERT INTO indexer_state (key, value) VALUES ('chain_id', '<id>');` (block 1's hash
 is then taken from the index's own block 1). A new chain needs a new database.
 
+**Validators: leader turns.** For the validator scorecard (`/validators`) the indexer
+works out whose turn each block was: the round-0 leader, elected as the node does it
+(rotation over the epoch's consensus set in address order, minus benched validators), and
+the round the proposer took the height at. A block does not carry the epoch's set, and the
+node only reports the current one (`mersennet_validatorSet`), so the set is recorded while
+the node is in that epoch (`validator_epoch_sets`); an epoch the indexer did not follow
+live has no turns. Turns per block (`validator_slots`, kept 35 days, `TURNS_KEEP_BLOCKS`)
+add up into `validator_epochs` and `validator_days` (kept); a branch switch takes the turns
+down with the blocks and works the sums of the epochs and days it touched out again. Every
+minute (`TURNS_CHECK_MS`) the counts are compared with the node's own counters
+(`proposedSlots`, `missedSlots`) for the current epoch; the outcome is stored as
+`turns_check` (and the last disagreement as `turns_check_disagreed`) and served with the
+numbers. Endpoints: `GET /api/validators/turns` (per validator: this epoch, the previous
+epoch, 7 and 30 days, days with blocks, the last 24 epochs) and
+`GET /api/validators/<address>/turns` (epochs, days, recent missed turns, blocks covered
+for others). The first run after an upgrade starts with the epoch the node is in.
+
 Test: `deploy/test-reorg.sh` (a fake node switching branch and chain, against a
 throwaway Postgres in Docker).
 
