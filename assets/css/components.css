@@ -349,8 +349,7 @@ html.light .stat .value { text-shadow: none; }
 .sc-note a { color: var(--text-2); text-decoration: underline; text-underline-offset: 2px; }
 .sc-foot { border-top: 1px solid var(--border-soft); }
 .sc-tbl th { white-space: nowrap; vertical-align: bottom; }
-.sc-tbl td { padding: 10px 12px; }
-.sc-tbl th { padding: 10px 12px; }
+.sc-tbl td, .sc-tbl th { padding: 10px; }
 .sc-tbl td.num, .sc-tbl th.num { text-align: right; }
 .sc-tbl tr.sc-out > td:not([data-col="details"]) { opacity: .62; }
 .sc-sort { background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; text-align: inherit; line-height: 1.3; }
